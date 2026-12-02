@@ -1763,7 +1763,13 @@
       requests: asJsonArray(src.requests),
       team: asJsonArray(src.team),
       direct_reports: Number(src.direct_reports) || 0,
-      balance: src.balance && typeof src.balance === 'object' ? src.balance : null
+      balance: src.balance && typeof src.balance === 'object' ? src.balance : null,
+      puesto: src.puesto || '',
+      area: src.area || '',
+      correo: src.correo || '',
+      estatus: src.estatus || '',
+      hora_entrada: src.hora_entrada || '',
+      hora_salida: src.hora_salida || ''
     };
   }
 
