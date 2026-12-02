@@ -2,152 +2,140 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nanofactor · Vacaciones</title>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'DM Mono', monospace;
-      font-size: 13px;
-      background: #f5f4f1;
-      color: #1a1a18;
-      min-height: 100vh;
-      padding: 32px 20px 60px;
-    }
-    .page { max-width: 860px; margin: 0 auto; }
-    h2 { font-family: 'Syne', sans-serif; font-size: 18px; margin-bottom: 14px; }
-    .section { margin-bottom: 22px; }
-    .header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 28px; }
-    .brand { font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase; color: #888; margin-bottom: 4px; }
-    .title { font-family: 'Syne', sans-serif; font-size: 24px; font-weight: 800; }
-    a.btn { text-decoration: none; display: inline-flex; align-items: center; }
-    .btn {
-      padding: 8px 16px; background: #1a1a18; color: #f5f4f1; border: none;
-      border-radius: 4px; font-family: 'DM Mono', monospace; font-size: 11px;
-      letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
-    }
-    .btn:hover { background: #3a3a38; }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-outline { background: #fff; color: #1a1a18; border: 1px solid #d8d6d0; }
-    .btn-danger { background: #fff; color: #8c2020; border: 1px solid #e4c8c8; text-transform: none; letter-spacing: 0.04em; padding: 6px 10px; }
-    .card { background: #fff; border: 1px solid #e8e6e0; border-radius: 6px; padding: 22px; }
-    .gate { max-width: 420px; margin: 40px auto 0; }
-    .note { color: #666; font-size: 12px; line-height: 1.6; margin: 8px 0 18px; }
-    label { display: block; font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: #888; margin-bottom: 6px; }
-    input[type="password"], input[type="text"], input[type="date"] {
-      width: 100%; background: #fff; border: 1px solid #d8d6d0; border-radius: 4px;
-      font-family: 'DM Mono', monospace; font-size: 14px; color: #1a1a18; padding: 10px 12px; outline: none;
-    }
-    .gate .btn { margin-top: 14px; width: 100%; }
-    .status-bar { font-size: 12px; color: #888; min-height: 18px; margin: 14px 0; }
-    .status-bar.error { color: #b03030; }
-    .status-bar.ok { color: #3a6e1a; }
-    .form-grid { display: grid; grid-template-columns: 0.7fr 0.7fr 1fr auto; gap: 10px; align-items: end; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e8e6e0; }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eee; vertical-align: middle; }
-    th { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #888; font-weight: 500; background: #faf9f6; }
-    .empty { padding: 28px 12px; color: #888; text-align: center; }
-    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .table-wrap { overflow-x: auto; }
-    .foot { margin-top: 22px; display: flex; gap: 16px; }
-    .foot a { color: #666; font-size: 12px; }
-    @media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Nanofactor · Mi espacio</title>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="checador.css" />
 </head>
 <body>
-<div class="page">
-  <div class="header">
-    <div>
-      <div class="brand">Nanofactor · Vacaciones</div>
-      <div class="title">Solicitar o aprobar</div>
-    </div>
-  </div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">Nano<i>factor</i> · Mi espacio</div>
+    <button class="ic" id="themeBtn" type="button" aria-label="Cambiar tema">◐</button>
+  </header>
 
   <section class="card gate" id="gate">
-    <label for="pin">Tu PIN</label>
+    <h2>Tu PIN</h2>
+    <label for="pin">El mismo PIN del kiosko</label>
     <input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" />
-    <p class="note">Es el mismo PIN del kiosko. Solo ves tus solicitudes. Si eres manager, también las que tu equipo tiene pendientes de tu visto bueno. No abre la admin.</p>
+    <p class="note">Solo ves tus solicitudes. Si eres manager, también las de tu equipo. No abre la admin.</p>
     <button class="btn" id="btnEnter" type="button">Entrar</button>
     <div class="status-bar" id="gateStatus" role="status"></div>
   </section>
 
   <section id="app" hidden>
-    <div class="card section">
-      <h2 id="hello">Hola</h2>
-      <p class="note" id="managerNote"></p>
-      <p class="note" id="balanceNote"></p>
-      <form id="reqForm">
-        <div class="form-grid">
-          <div>
-            <label for="kind">Tipo</label>
-            <select id="kind">
-              <option value="vacaciones">Vacaciones</option>
-              <option value="personal">Día personal</option>
-            </select>
-          </div>
-          <div>
-            <label for="start">Inicio</label>
-            <input id="start" type="date" required />
-          </div>
-          <div>
-            <label for="end">Fin</label>
-            <input id="end" type="date" required />
-          </div>
-          <div>
-            <label for="note">Nota (opcional)</label>
-            <input id="note" type="text" maxlength="280" autocomplete="off" />
-          </div>
-          <button class="btn" id="btnAsk" type="submit">Solicitar</button>
+    <section class="id">
+      <div class="av" id="avatar">·</div>
+      <div>
+        <h1 id="hello">Hola</h1>
+        <p id="roleLine"></p>
+        <p class="sm" id="managerNote"></p>
+      </div>
+      <div class="stat"><b id="clock">--:--</b><span class="sm">Hora de CDMX</span></div>
+    </section>
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="resumen" class="on">Resumen</button>
+      <button type="button" data-tab="vacaciones">Vacaciones</button>
+      <button type="button" data-tab="asistencia">Asistencia</button>
+      <button type="button" data-tab="perfil">Perfil</button>
+    </nav>
+
+    <div data-tab-panel="resumen" class="show">
+      <div class="grid3">
+        <div class="card">
+          <h2>Vacaciones</h2>
+          <div class="big" id="daysLeft">—</div>
+          <p class="muted" id="balanceNote"></p>
+          <button class="btn" id="goAsk" type="button">Solicitar días</button>
         </div>
-      </form>
-      <div class="status-bar" id="askStatus" role="status"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Tipo</th>
-              <th>Inicio</th>
-              <th>Fin</th>
-              <th>Nota</th>
-              <th>Estado</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="mine"></tbody>
-        </table>
+        <div class="card">
+          <h2>Días personales</h2>
+          <div class="big" id="personalLeft">—</div>
+          <p class="muted">Disponibles este año. Máximo 2 en el mismo mes.</p>
+        </div>
+        <div class="card">
+          <h2>Hoy</h2>
+          <p id="todayLine">Sin horario fijo en esta pantalla. El retardo no se calcula.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>Próximos</h2>
+        <div id="upcoming"></div>
       </div>
     </div>
 
-    <div class="card section" id="teamCard" hidden>
-      <h2>Solicitudes de tu equipo</h2>
-      <p class="note">Solo las que esperan tu visto bueno. Si apruebas, pasan a RH. Si rechazas, se cierran. No ves solicitudes de otras personas.</p>
-      <div class="status-bar" id="teamStatus" role="status"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Persona</th>
-              <th>Tipo</th>
-              <th>Inicio</th>
-              <th>Fin</th>
-              <th>Saldo</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="team"></tbody>
-        </table>
+    <div data-tab-panel="vacaciones">
+      <div class="card section">
+        <h2>Solicitar</h2>
+        <form id="reqForm">
+          <div class="profile-grid">
+            <div>
+              <label for="kind">Tipo</label>
+              <select id="kind">
+                <option value="vacaciones">Vacaciones</option>
+                <option value="personal">Día personal</option>
+              </select>
+            </div>
+            <div>
+              <label for="start">Inicio</label>
+              <input id="start" type="date" required />
+            </div>
+            <div>
+              <label for="end">Fin</label>
+              <input id="end" type="date" required />
+            </div>
+            <div>
+              <label for="note">Nota (opcional)</label>
+              <input id="note" type="text" maxlength="280" autocomplete="off" />
+            </div>
+          </div>
+          <button class="btn" id="btnAsk" type="submit" style="margin-top:12px">Solicitar</button>
+        </form>
+        <div class="status-bar" id="askStatus" role="status"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Tipo</th><th>Inicio</th><th>Fin</th><th>Nota</th><th>Estado</th><th></th></tr>
+            </thead>
+            <tbody id="mine"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card section" id="teamCard" hidden>
+        <h2>Solicitudes de tu equipo</h2>
+        <p class="note">Solo las que esperan tu visto bueno. Si apruebas, pasan a RH.</p>
+        <div class="status-bar" id="teamStatus" role="status"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Persona</th><th>Tipo</th><th>Inicio</th><th>Fin</th><th>Saldo</th><th></th></tr>
+            </thead>
+            <tbody id="team"></tbody>
+          </table>
+        </div>
       </div>
     </div>
 
-    <button class="btn btn-outline" id="btnLeave" type="button">Salir</button>
+    <div data-tab-panel="asistencia">
+      <div class="card">
+        <h2>Checadas recientes</h2>
+        <p class="note" id="horarioNote"></p>
+        <div id="attendance"></div>
+      </div>
+    </div>
+
+    <div data-tab-panel="perfil">
+      <div class="card">
+        <h2>Datos laborales</h2>
+        <dl class="facts" id="facts"></dl>
+        <p class="note">Si algún dato está mal, avisa a Recursos Humanos. Esta pantalla no lo cambia.</p>
+      </div>
+    </div>
+
+    <button class="btn btn-outline" id="btnLeave" type="button" style="margin-top:16px">Salir</button>
   </section>
-
-  <div class="foot">
-    <a href="kiosk-check-in.html">Kiosko</a>
-  </div>
 </div>
-<script src="checador.js?v=2f50f2881b09"></script>
+<script src="checador.js?v=c9ced0da3f3b"></script>
 <script>
   const $ = id => document.getElementById(id);
   let pin = '';
@@ -157,14 +145,83 @@
     el.textContent = msg || '';
     el.className = 'status-bar' + (type ? ' ' + type : '');
   }
+  function initials(name) {
+    return String(name || '').trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('') || '·';
+  }
+  function plainArea(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+  function esOperativo(area) {
+    const text = plainArea(area);
+    return text.includes('operacion') || text.includes('produccion');
+  }
+  function showTab(name) {
+    document.querySelectorAll('[data-tab-panel]').forEach(el => {
+      el.classList.toggle('show', el.getAttribute('data-tab-panel') === name);
+    });
+    document.querySelectorAll('#tabs button').forEach(btn => btn.classList.toggle('on', btn.getAttribute('data-tab') === name));
+  }
+  document.querySelectorAll('#tabs button').forEach(btn => btn.addEventListener('click', () => showTab(btn.getAttribute('data-tab'))));
+  $('goAsk').addEventListener('click', () => showTab('vacaciones'));
+
+  function tick() {
+    $('clock').textContent = new Intl.DateTimeFormat('es-MX', {
+      timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).format(new Date());
+  }
+  tick();
+  setInterval(tick, 20000);
+  $('themeBtn').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark'
+      || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('checador.theme', next); } catch (_) {}
+  });
+  try {
+    const saved = localStorage.getItem('checador.theme');
+    if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
+  } catch (_) {}
 
   function render() {
-    $('hello').textContent = 'Hola, ' + (portal.name || '');
-    $('balanceNote').textContent = Checador.describeBalance(portal.balance)
-      || 'El saldo aparece cuando la base ya tiene el paso 14.';
+    const balance = portal.balance || {};
+    $('hello').textContent = portal.name || '';
+    $('avatar').textContent = initials(portal.name);
+    const bits = [portal.puesto, portal.area].filter(Boolean);
+    $('roleLine').textContent = bits.join(' · ');
     $('managerNote').textContent = portal.manager_name
-      ? 'Tu manager es ' + portal.manager_name + '. Primero aprueba esa persona y después RH. Hasta que las dos aprueben, estos días siguen contando como falta.'
+      ? 'Reporta a ' + portal.manager_name + '. Primero aprueba esa persona y después RH. Hasta que las dos aprueben, estos días siguen contando como falta.'
       : 'Todavía no tienes manager asignado. Puedes enviar la solicitud: queda esperando. Nadie puede dar el primer visto bueno hasta que RH asigne a tu manager en la admin. RH no la aprueba saltándose ese paso.';
+    $('balanceNote').textContent = Checador.describeBalance(balance) || 'El saldo aparece cuando la base ya tiene el paso 14.';
+    $('daysLeft').textContent = balance.dias_disponibles == null ? '—' : String(balance.dias_disponibles);
+    $('personalLeft').textContent = balance.personales_disponibles_anio == null ? '—' : String(balance.personales_disponibles_anio);
+    const operativo = esOperativo(portal.area);
+    if (portal.hora_entrada && portal.hora_salida && operativo) {
+      $('horarioNote').textContent = 'Horario de operaciones: ' + portal.hora_entrada + ' a ' + portal.hora_salida + '.';
+    } else if (operativo) {
+      $('horarioNote').textContent = 'Esta área es operativa, pero todavía no hay horario cargado. No se marca retardo.';
+    } else if (portal.area) {
+      $('horarioNote').textContent = 'Horario flexible. No hay retardo ni salida estimada.';
+    } else {
+      $('horarioNote').textContent = 'El puesto y el área aparecen cuando se corre el SQL 16. Mientras tanto no se marca retardo.';
+    }
+
+    const facts = $('facts');
+    facts.replaceChildren();
+    [
+      ['Puesto', portal.puesto || '—'],
+      ['Área', portal.area || '—'],
+      ['Manager', portal.manager_name || '—'],
+      ['Ingreso', balance.fecha_ingreso ? Checador.formatYmd(balance.fecha_ingreso) : '—'],
+      ['Correo', portal.correo || '—'],
+      ['Estatus', portal.estatus === 'baja' ? 'Baja' : (portal.estatus || '—')]
+    ].forEach(pair => {
+      const dt = document.createElement('dt');
+      dt.textContent = pair[0];
+      const dd = document.createElement('dd');
+      dd.textContent = pair[1];
+      facts.append(dt, dd);
+    });
 
     const mine = $('mine');
     mine.replaceChildren();
@@ -250,19 +307,85 @@
       tr.append(who, kind, start, end, note, actions);
       body.appendChild(tr);
     });
+    loadUpcoming();
+    loadAttendance();
+  }
+
+  async function loadUpcoming() {
+    const box = $('upcoming');
+    box.replaceChildren();
+    const today = Checador.todayCdmx();
+    const end = new Date(today + 'T12:00:00');
+    end.setDate(end.getDate() + 120);
+    const to = end.toISOString().slice(0, 10);
+    let calendar = { holidays: [] };
+    try {
+      calendar = await Checador.listExcusedCalendar(portal.employee_id, today, to);
+    } catch (_) {}
+    const nextHoliday = (calendar.holidays || [])[0];
+    const nextRequest = (portal.requests || []).find(row => String(row.end_date).slice(0, 10) >= today && row.status !== 'rejected' && row.status !== 'cancelled');
+    if (!nextHoliday && !nextRequest) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'No hay festivos ni solicitudes próximas.';
+      box.appendChild(p);
+      return;
+    }
+    if (nextRequest) {
+      const p = document.createElement('p');
+      p.innerHTML = '';
+      p.textContent = (nextRequest.request_type === 'personal' ? 'Día personal' : 'Vacaciones')
+        + ' · ' + Checador.formatYmd(nextRequest.start_date) + ' a ' + Checador.formatYmd(nextRequest.end_date)
+        + ' · ' + Checador.vacationStatusLabel(nextRequest.status);
+      box.appendChild(p);
+    }
+    if (nextHoliday) {
+      const p = document.createElement('p');
+      p.textContent = 'Festivo · ' + Checador.formatYmd(nextHoliday.holiday_date) + ' · ' + (nextHoliday.name || '');
+      box.appendChild(p);
+    }
+  }
+
+  async function loadAttendance() {
+    const box = $('attendance');
+    box.replaceChildren();
+    if (!portal.employee_id) return;
+    const from = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+    const to = new Date().toISOString();
+    let rows = [];
+    try { rows = await Checador.fetchAttendance(portal.employee_id, from, to) || []; }
+    catch (err) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = err.message || 'No se pudieron leer las checadas.';
+      box.appendChild(p);
+      return;
+    }
+    if (!rows.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'No hay checadas en los últimos 14 días.';
+      box.appendChild(p);
+      return;
+    }
+    rows.slice().reverse().forEach(row => {
+      const p = document.createElement('p');
+      p.textContent = Checador.formatCdmx(row.timestamp) + ' · ' + Checador.actionLabel(row.action);
+      box.appendChild(p);
+    });
   }
 
   async function refresh() {
     portal = await Checador.vacationPortal(pin);
     render();
   }
-
   async function enter() {
     setStatus($('gateStatus'), 'Comprobando…');
     $('btnEnter').disabled = true;
     try {
       pin = $('pin').value.trim();
       portal = await Checador.vacationPortal(pin);
+      try { sessionStorage.removeItem('checador.espacioPin'); } catch (_) {}
       $('gate').hidden = true;
       $('app').hidden = false;
       $('pin').value = '';
@@ -273,7 +396,6 @@
       $('btnEnter').disabled = false;
     }
   }
-
   async function cancelRequest(row) {
     if (!window.confirm('¿Cancelar la solicitud del ' + Checador.formatYmd(row.start_date) + ' al ' + Checador.formatYmd(row.end_date) + '?')) return;
     setStatus($('askStatus'), 'Cancelando…');
@@ -285,7 +407,6 @@
       setStatus($('askStatus'), err.message, 'error');
     }
   }
-
   async function decide(row, decision) {
     let reason = '';
     if (decision === 'rejected') {
@@ -304,7 +425,6 @@
       setStatus($('teamStatus'), err.message, 'error');
     }
   }
-
   $('btnEnter').addEventListener('click', enter);
   $('pin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') enter(); });
   $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\D/g, '').slice(0, 4); });
@@ -341,6 +461,13 @@
     setStatus($('askStatus'), '');
     setStatus($('teamStatus'), '');
   });
+  try {
+    const storedPin = sessionStorage.getItem('checador.espacioPin');
+    if (storedPin && /^[0-9]{4}$/.test(storedPin)) {
+      $('pin').value = storedPin;
+      enter();
+    }
+  } catch (_) {}
 </script>
 </body>
 </html>

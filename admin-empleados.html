@@ -4,134 +4,36 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nanofactor · Empleados</title>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'DM Mono', monospace;
-      font-size: 13px;
-      background: #f5f4f1;
-      color: #1a1a18;
-      min-height: 100vh;
-      padding: 32px 20px 60px;
-    }
-    .page { max-width: 980px; margin: 0 auto; }
-    h2 { font-family: 'Syne', sans-serif; font-size: 18px; margin-bottom: 14px; }
-    .section { margin-bottom: 28px; }
-    .header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 28px; }
-    .brand { font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase; color: #888; margin-bottom: 4px; }
-    .title { font-family: 'Syne', sans-serif; font-size: 24px; font-weight: 800; }
-    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    a.btn { text-decoration: none; display: inline-flex; align-items: center; }
-    .btn {
-      padding: 8px 16px; background: #1a1a18; color: #f5f4f1; border: none;
-      border-radius: 4px; font-family: 'DM Mono', monospace; font-size: 11px;
-      letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
-      transition: background 0.15s; white-space: nowrap;
-    }
-    .btn:hover { background: #3a3a38; }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-outline { background: #fff; color: #1a1a18; border: 1px solid #d8d6d0; }
-    .btn-outline:hover { background: #f0eeea; border-color: #888; }
-    .btn-danger { background: #fff; color: #8c2020; border: 1px solid #e4c8c8; text-transform: none; letter-spacing: 0.04em; padding: 6px 10px; }
-    .btn-danger:hover { background: #faeaea; }
-    .card {
-      background: #fff; border: 1px solid #e8e6e0; border-radius: 6px; padding: 22px;
-    }
-    .gate { max-width: 420px; margin: 40px auto 0; }
-    .gate p, .note { color: #666; font-size: 12px; line-height: 1.6; margin: 8px 0 18px; }
-    label, .ctrl-label {
-      display: block; font-size: 10px; letter-spacing: 0.15em;
-      text-transform: uppercase; color: #888; margin-bottom: 6px;
-    }
-    input[type="password"], input[type="text"], input[type="search"], input[type="date"], input[type="number"], input[type="email"], select {
-      width: 100%; background: #fff; border: 1px solid #d8d6d0; border-radius: 4px;
-      font-family: 'DM Mono', monospace; font-size: 14px; color: #1a1a18;
-      padding: 10px 12px; outline: none;
-    }
-    input:focus { border-color: #888; }
-    .gate .btn { margin-top: 14px; width: 100%; }
-    .status-bar { font-size: 12px; color: #888; min-height: 18px; margin: 14px 0; }
-    .status-bar.error { color: #b03030; }
-    .status-bar.ok { color: #3a6e1a; }
-    .add-grid {
-      display: grid; grid-template-columns: 1.4fr 0.7fr auto auto; gap: 10px;
-      align-items: end; margin-bottom: 8px;
-    }
-    .toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: end; margin: 22px 0 12px; flex-wrap: wrap; }
-    .toolbar .search { width: min(320px, 100%); }
-    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e8e6e0; border-radius: 6px; overflow: hidden; }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eee; vertical-align: middle; }
-    th { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #888; font-weight: 500; background: #faf9f6; }
-    tr:last-child td { border-bottom: none; }
-    .pin { font-variant-numeric: tabular-nums; letter-spacing: 0.12em; }
-    .empty { padding: 28px 12px; color: #888; text-align: center; }
-    .filters { display: grid; grid-template-columns: 1.2fr 0.8fr 0.9fr auto; gap: 10px; align-items: end; }
-    .map-link { color: #27500a; }
-    .sin-ubicacion { color: #8c2020; }
-    .sin-foto { color: #888; }
-    .photo-btn { text-transform: none; letter-spacing: 0.04em; padding: 6px 10px; }
-    .overlay[hidden] { display: none; }
-    .overlay {
-      position: fixed; inset: 0; z-index: 5; background: rgba(26, 26, 24, 0.55);
-      display: flex; align-items: center; justify-content: center; padding: 20px;
-    }
-    .photo-card { background: #fff; border-radius: 8px; max-width: 440px; width: 100%; padding: 18px; }
-    .photo-card h2 { font-family: 'Syne', sans-serif; font-size: 18px; margin-bottom: 6px; }
-    .photo-card p { color: #666; font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
-    .photo-card img { display: block; width: 100%; min-height: 180px; max-height: 60vh; object-fit: contain; background: #111; margin-bottom: 12px; }
-    .audit-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
-    .history-card { background: #fff; border-radius: 8px; max-width: 720px; width: 100%; padding: 18px; max-height: 86vh; overflow: auto; }
-    .history-card h2 { font-family: 'Syne', sans-serif; font-size: 18px; margin-bottom: 6px; }
-    .history-card p { color: #666; font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
-    .history-item { border-top: 1px solid #eee; padding: 10px 0; }
-    .history-item strong { font-family: 'Syne', sans-serif; }
-    .history-meta { color: #666; font-size: 12px; margin: 4px 0; }
-    .history-item pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; background: #faf9f6; padding: 8px; max-height: 180px; overflow: auto; }
-    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .photo-card .btn { width: 100%; }
-    .table-wrap { overflow-x: auto; }
-    .subhead { font-family: 'Syne', sans-serif; font-size: 15px; margin: 8px 0 12px; }
-    .form-holiday { display: grid; grid-template-columns: 0.7fr 1.3fr auto auto; gap: 10px; align-items: end; }
-    .form-vacation { display: grid; grid-template-columns: 1.1fr 0.7fr 0.7fr 1fr auto; gap: 10px; align-items: end; }
-    .suggest { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin: 14px 0 8px; }
-    .suggest input[type="number"] { width: 120px; }
-    .split { margin-top: 22px; padding-top: 8px; border-top: 1px solid #eee; }
-    tr.editing td { background: #f7f6f1; }
-    .profile-card {
-      background: #fff; border-radius: 8px; max-width: 720px; width: 100%;
-      padding: 18px; max-height: 92vh; overflow: auto;
-    }
-    .profile-card h2 { font-family: 'Syne', sans-serif; font-size: 20px; margin-bottom: 6px; }
-    .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
-    .profile-grid .span-2 { grid-column: 1 / -1; }
-    .profile-card input, .profile-card select { font-size: 16px; }
-    .profile-block { margin-top: 16px; }
-    .profile-block p { color: #444; font-size: 13px; line-height: 1.5; }
-    .badge-baja { color: #8c2020; font-size: 11px; margin-top: 4px; }
-    @media (max-width: 720px) {
-      body { padding: 16px 12px 40px; }
-      .page { max-width: 100%; }
-      .add-grid { grid-template-columns: 1fr 1fr; }
-      .add-grid .span-2 { grid-column: 1 / -1; }
-      .filters, .form-holiday, .form-vacation, .profile-grid { grid-template-columns: 1fr; }
-      .overlay { padding: 0; align-items: flex-end; }
-      .profile-card { max-height: 94vh; border-radius: 12px 12px 0 0; padding: 16px 14px 28px; }
-      .header .title { font-size: 22px; }
-      th, td { padding: 10px 8px; }
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="checador.css" />
 </head>
 <body>
-<div class="page">
-  <div class="header">
+<div class="app">
+<aside id="side" hidden>
+  <div class="brand">Nano<i>factor</i><small>Recursos Humanos</small></div>
+  <div class="grp">Operación</div>
+  <nav class="nav" id="navMain">
+    <button type="button" data-go="vivo" class="on">Hoy en vivo</button>
+    <button type="button" data-go="empleados">Empleados</button>
+    <button type="button" data-go="solicitudes">Solicitudes <em id="solCount" hidden></em></button>
+    <button type="button" data-go="alertas">Alertas <em id="alertCount" hidden></em></button>
+  </nav>
+  <div class="grp">Próximamente</div>
+  <nav class="nav">
+    <button type="button" class="soon" id="soonReportes">Reportes</button>
+    <button type="button" class="soon" id="soonConfig">Configuración</button>
+  </nav>
+</aside>
+<main class="panel">
+  <div class="top">
     <div>
-      <div class="brand">Nanofactor · Recursos Humanos</div>
-      <div class="title">Empleados del checador</div>
+      <div class="muted sm" id="fechaHoy"></div>
+      <h1 id="panelTitle">Recursos Humanos</h1>
     </div>
-    <div class="header-actions">
+    <div class="tools">
+      <span class="live" id="liveTag" hidden>En vivo</span>
+      <button class="ic" id="themeBtn" type="button" aria-label="Cambiar tema">◐</button>
       <a class="btn btn-outline" href="kiosk-check-in.html">Kiosko</a>
-      <a class="btn btn-outline" href="external-check-in-dashboard.html">Tablero</a>
     </div>
   </div>
 
@@ -144,6 +46,15 @@
   </section>
 
   <section id="app" hidden>
+    <div data-view="vivo" class="show">
+    <div class="card" id="liveCard">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <h2>Quién está en planta</h2>
+        <span class="muted sm" id="liveMeta"></span>
+      </div>
+      <div class="board" id="liveBoard"></div>
+      <p class="note">No se marca retardo: todavía no hay horario de entrada. El archivo sql/16 queda listo por si RH quiere cargarlo solo para Operaciones y producción.</p>
+    </div>
     <div class="card section">
       <h2>Registros</h2>
       <div class="filters">
@@ -189,8 +100,9 @@
         </table>
       </div>
     </div>
+    </div>
 
-    <div class="card section" id="diasCard">
+    <div class="card section" id="diasCard" data-view="solicitudes">
       <h2>Días que no cuentan como falta</h2>
       <p class="note">Festivos de toda la empresa y vacaciones de cada persona. El tablero y el CSV no los cuentan como falta. Esta pantalla pide el mismo código de arriba; el kiosko no la abre.</p>
       <div class="status-bar error" id="diasSchema" role="status" hidden></div>
@@ -299,7 +211,9 @@
       </div>
     </div>
 
+    <div data-view="empleados">
     <div class="card section">
+      <h2>Empleados</h2>
       <form id="addForm">
         <div class="add-grid">
           <div class="span-2">
@@ -339,7 +253,15 @@
       </thead>
       <tbody id="empBody"></tbody>
     </table>
+    </div>
+    <div data-view="alertas" id="alertasView">
+      <div class="card">
+        <h2>Por revisar</h2>
+        <div id="alertList"></div>
+      </div>
+    </div>
   </section>
+</main>
 </div>
 
 <div class="overlay" id="perfilOverlay" hidden>
@@ -440,7 +362,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=2f50f2881b09"></script>
+<script src="checador.js?v=c9ced0da3f3b"></script>
 <script>
   const $ = id => document.getElementById(id);
   let accessCode = '';
@@ -454,6 +376,7 @@
   let managerOf = {};
   let hireDateOf = {};
   let statusOf = {};
+  let areaOf = {};
   let profileId = null;
 
   function setStatus(el, msg, type) {
@@ -711,10 +634,12 @@
       managerOf = {};
       hireDateOf = {};
       statusOf = {};
+      areaOf = {};
       mgrRows.forEach(row => {
         managerOf[row.id] = row.manager_id || '';
         hireDateOf[row.id] = row.fecha_ingreso ? String(row.fecha_ingreso).slice(0, 10) : '';
         statusOf[row.id] = row.estatus || '';
+        areaOf[row.id] = row.area || '';
       });
       render();
       diasReady = true;
@@ -723,6 +648,7 @@
       setDiasEnabled(true);
       renderHolidays();
       renderVacations();
+      renderLive();
     } catch (err) {
       holidays = [];
       vacations = [];
@@ -1165,6 +1091,8 @@
       remember(code);
       $('gate').hidden = true;
       $('app').hidden = false;
+      $('side').hidden = false;
+      showView('vivo');
       setStatus($('appStatus'), employees.length + ' empleados.', 'ok');
       render();
       fillRecordEmployees();
@@ -1502,6 +1430,7 @@
     Checador.resetClientState();
     $('accessCode').value = '';
     $('app').hidden = true;
+    $('side').hidden = true;
     $('gate').hidden = false;
     $('diasSchema').hidden = true;
     resetHolidayForm();
@@ -1511,6 +1440,171 @@
     setStatus($('holStatus'), '');
     setStatus($('vacStatus'), '');
   });
+
+  function showView(name) {
+    document.querySelectorAll('[data-view]').forEach(el => el.classList.toggle('show', el.getAttribute('data-view') === name));
+    document.querySelectorAll('#navMain button').forEach(btn => btn.classList.toggle('on', btn.getAttribute('data-go') === name));
+    const titles = { vivo: 'Quién está en planta', empleados: 'Empleados', solicitudes: 'Solicitudes', alertas: 'Alertas' };
+    $('panelTitle').textContent = titles[name] || 'Recursos Humanos';
+    $('liveTag').hidden = name !== 'vivo';
+  }
+
+  function initials(name) {
+    return String(name || '').trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('') || '·';
+  }
+
+  function personRow(row, pill, extra) {
+    const box = document.createElement('div');
+    box.className = 'person';
+    const av = document.createElement('div');
+    av.className = 'av';
+    av.textContent = initials(row.name);
+    const text = document.createElement('div');
+    const name = document.createElement('b');
+    name.textContent = row.name || '—';
+    const sub = document.createElement('div');
+    sub.className = 'sm muted';
+    sub.textContent = (areaOf[row.id] || 'Sin área') + (extra ? ' · ' + extra : '');
+    text.append(name, sub);
+    const tag = document.createElement('span');
+    tag.className = 'pill ' + pill.cls;
+    tag.textContent = pill.text;
+    box.append(av, text, tag);
+    return box;
+  }
+
+  function column(title, rows, empty) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const h = document.createElement('h2');
+    h.textContent = title + ' · ' + rows.length;
+    card.appendChild(h);
+    if (!rows.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = empty;
+      card.appendChild(p);
+    } else rows.forEach(node => card.appendChild(node));
+    return card;
+  }
+
+  async function renderLive() {
+    const board = $('liveBoard');
+    if (!board) return;
+    const today = Checador.todayCdmx();
+    $('fechaHoy').textContent = today;
+    let records = [];
+    try { records = await Checador.listRecords('', today) || []; }
+    catch (_) { records = []; }
+    const byPerson = {};
+    records.forEach(row => {
+      if (!row.employee_id) return;
+      (byPerson[row.employee_id] || (byPerson[row.employee_id] = [])).push(row);
+    });
+    const holiday = (holidays || []).some(row => String(row.holiday_date || '').slice(0, 10) === today);
+    const dow = Checador.weekdayIndex(today);
+    const weekend = dow === 0 || dow === 6;
+    const groups = { in: [], lunch: [], out: [], miss: [], away: [] };
+    employees.forEach(row => {
+      if (statusOf[row.id] === 'baja') return;
+      const punches = (byPerson[row.id] || []).slice().sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+      const last = punches[punches.length - 1];
+      const approved = (vacations || []).find(item => item.employee_id === row.id && item.status === 'approved' && String(item.start_date).slice(0, 10) <= today && String(item.end_date).slice(0, 10) >= today);
+      if (approved && !(last && last.action === 'checkin')) {
+        groups.away.push(personRow(row, { cls: approved.request_type === 'personal' ? 'per' : 'vac', text: approved.request_type === 'personal' ? 'Día personal' : 'Vacaciones' }, ''));
+        return;
+      }
+      if (!last) {
+        if (!weekend && !holiday) groups.miss.push(personRow(row, { cls: 'bad', text: 'Sin entrada' }, ''));
+        return;
+      }
+      const hour = Checador.formatCdmx(last.timestamp);
+      if (last.action === 'lunch_out') groups.lunch.push(personRow(row, { cls: 'vac', text: 'Salió a comer' }, hour));
+      else if (last.action === 'checkout') groups.out.push(personRow(row, { cls: 'hol', text: 'Salió' }, hour));
+      else groups.in.push(personRow(row, { cls: 'ok', text: 'Entrada' }, hour));
+    });
+    board.replaceChildren(
+      column('Trabajando', groups.in, 'Nadie ha entrado.'),
+      column('En comida', groups.lunch, 'Nadie está en comida.'),
+      column('Sin checar', groups.miss, weekend || holiday ? 'Hoy no se exige entrada.' : 'Todos ya checaron entrada.')
+    );
+    const away = document.createElement('div');
+    away.className = 'card';
+    away.style.marginTop = '16px';
+    const title = document.createElement('h2');
+    title.textContent = 'Ausencia programada y salidas · ' + (groups.away.length + groups.out.length);
+    away.appendChild(title);
+    if (!groups.away.length && !groups.out.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Nadie con vacaciones, día personal o salida registrada.';
+      away.appendChild(p);
+    } else {
+      groups.away.forEach(node => away.appendChild(node));
+      groups.out.forEach(node => away.appendChild(node));
+    }
+    board.parentElement.appendChild(away);
+    const old = board.parentElement.querySelector('[data-away]');
+    if (old && old !== away) old.remove();
+    away.dataset.away = '1';
+    $('liveMeta').textContent = employees.length + ' personas en la lista';
+    renderAlerts(groups.miss.length);
+  }
+
+  function renderAlerts(missingPunches) {
+    const list = $('alertList');
+    if (!list) return;
+    const items = [];
+    employees.forEach(row => {
+      if (statusOf[row.id] === 'baja') return;
+      if (!hireDateOf[row.id]) items.push((row.name || 'Una persona') + ' no tiene fecha de ingreso. Sin ella no hay saldo de vacaciones.');
+    });
+    const pending = (vacations || []).filter(row => row.status === 'pending_hr' || row.status === 'pending_manager');
+    pending.forEach(row => {
+      items.push((row.employee_name || 'Alguien') + ' tiene una solicitud ' + Checador.vacationStatusLabel(row.status).toLowerCase() + '.');
+    });
+    if (missingPunches) items.push(missingPunches + (missingPunches === 1 ? ' persona no ha checado entrada hoy.' : ' personas no han checado entrada hoy.'));
+    list.replaceChildren();
+    if (!items.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Nada por revisar con los datos de hoy.';
+      list.appendChild(p);
+    } else items.forEach(text => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      list.appendChild(p);
+    });
+    const sol = (vacations || []).filter(row => row.status === 'pending_hr').length;
+    $('solCount').hidden = sol === 0;
+    $('solCount').textContent = sol ? String(sol) : '';
+    $('alertCount').hidden = items.length === 0;
+    $('alertCount').textContent = items.length ? String(items.length) : '';
+  }
+
+  document.querySelectorAll('#navMain button').forEach(btn => {
+    btn.addEventListener('click', () => showView(btn.getAttribute('data-go')));
+  });
+  function soon() {
+    setStatus($('gateStatus'), '');
+    const note = document.createElement('div');
+    note.className = 'status-bar';
+    note.textContent = 'Esta sección llega pronto.';
+    $('panelTitle').textContent = 'Próximamente';
+  }
+  $('soonReportes').addEventListener('click', soon);
+  $('soonConfig').addEventListener('click', soon);
+  $('themeBtn').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark'
+      || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('checador.theme', next); } catch (_) {}
+  });
+  try {
+    const savedTheme = localStorage.getItem('checador.theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
+  } catch (_) {}
 
   const previous = stored();
   if (previous) {
