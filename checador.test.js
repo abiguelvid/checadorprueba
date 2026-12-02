@@ -1094,6 +1094,43 @@ test('el portal de vacaciones solo habla con el PIN de quien entra', async () =>
   await assert.rejects(() => Checador.vacationPortal('12'), /4 dígitos/);
 });
 
+test('la ficha pide el codigo de admin y no acepta un correo mal formado', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000009';
+  assert.throws(() => Checador.validateEmployeeProfile({ id, nombre: 'Persona Uno', correo: 'sin-arroba' }), /correo/);
+  assert.throws(() => Checador.validateEmployeeProfile({
+    id, nombre: 'Persona Uno', estatus: 'baja'
+  }), /necesita su fecha/);
+  const clean = Checador.validateEmployeeProfile({
+    id,
+    nombre: 'Persona Uno',
+    puesto: 'Analista',
+    area: 'Planta',
+    correo: 'Persona.Uno@Example.com',
+    fecha_ingreso: '2020-03-01',
+    estatus: 'activo'
+  });
+  assert.equal(clean.correo, 'persona.uno@example.com');
+  assert.equal(clean.fecha_baja, null);
+
+  Checador.resetClientState();
+  global.fetch = async (url, options) => {
+    const body = options && options.body ? JSON.parse(options.body) : null;
+    if (String(url).endsWith('/rpc/admin_save_employee_profile')) {
+      assert.equal(body.p_code, 'nfg-rh');
+      assert.equal(body.p_correo, 'persona.uno@example.com');
+      return jsonResponse(200, { admin_save_employee_profile: { id, nombre: 'Persona Uno', correo: body.p_correo, estatus: 'activo' } });
+    }
+    return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function' });
+  };
+  const saved = await Checador.adminSaveEmployeeProfile('nfg-rh', clean);
+  assert.equal(saved.correo, 'persona.uno@example.com');
+  await assert.rejects(() => Checador.adminEmployeeProfile('nfg-rh', id), /15_perfil_colaborador/);
+  assert.match(read('sql/15_perfil_colaborador.sql'), /columnas_perfil/);
+  assert.doesNotMatch(read('sql/15_perfil_colaborador.sql'), /INSERT\s+INTO\s+public\.kiosk_employees/i);
+  assert.match(read('admin-empleados.html'), /id="perfilOverlay"/);
+  assert.match(read('plantilla-perfil-colaborador.csv'), /^nombre,puesto,area,correo,fecha_ingreso,estatus,fecha_baja,manager\n$/);
+});
+
 test('sin ubicación no llama a la base en ningún marcaje', async () => {
   Checador.resetClientState();
   let calls = 0;

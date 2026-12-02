@@ -418,3 +418,117 @@ test('el saldo LFT y los dias personales se aplican en el servidor', { skip: has
   const stillThere = psql(db, ['-tAc', `SELECT count(*) FROM public.kiosk_vacation_requests WHERE status <> 'cancelled'`]);
   assert.ok(Number(stillThere) >= 3);
 });
+
+test('la ficha del colaborador se lee y se edita solo con el codigo de admin', { skip: hasLocalPostgres() ? false : 'no hay Postgres local' }, () => {
+  const db = 'checador_perfil_test';
+  const uno = '33333333-3333-4333-8333-333333333333';
+  const dos = '44444444-4444-4444-8444-444444444444';
+  psql('postgres', ['-c', `DROP DATABASE IF EXISTS ${db}`]);
+  psql('postgres', ['-c', `CREATE DATABASE ${db}`]);
+  psql(db, ['-c', `
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+    END $$;
+    CREATE TABLE public.kiosk_employees (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      name text NOT NULL,
+      pin text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    INSERT INTO public.kiosk_employees (id, name, pin) VALUES
+      ('${uno}', 'Persona Uno', '3333'),
+      ('${dos}', 'Persona Dos', '4444');
+    CREATE TABLE public.kiosk_attendance (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      employee_id uuid NOT NULL,
+      employee_name text,
+      action text NOT NULL,
+      timestamp timestamptz NOT NULL DEFAULT now()
+    );
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.kiosk_employees TO anon, authenticated;
+  `]);
+  psqlFile(db, path.join(__dirname, 'sql/10_festivos_y_vacaciones.sql'));
+  psqlFile(db, path.join(__dirname, 'sql/14_saldo_vacaciones_y_dias_personales.sql'));
+  psqlFile(db, path.join(__dirname, 'sql/15_perfil_colaborador.sql'));
+  psqlFile(db, path.join(__dirname, 'sql/15_perfil_colaborador.sql'));
+
+  const check = psql(db, ['-tAc', `
+    SELECT columnas_perfil::text || '|' || anon_lee_correo::text || '|' || anon_edita_correo::text || '|' || ficha::text || '|' || guardar::text
+    FROM (
+      SELECT (
+               SELECT count(*)
+               FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'kiosk_employees'
+                 AND column_name IN ('puesto', 'area', 'correo', 'estatus', 'fecha_baja')
+             ) AS columnas_perfil,
+             has_column_privilege('anon', 'public.kiosk_employees', 'correo', 'SELECT') AS anon_lee_correo,
+             has_column_privilege('anon', 'public.kiosk_employees', 'correo', 'UPDATE') AS anon_edita_correo,
+             to_regprocedure('public.admin_employee_profile(text,uuid)') IS NOT NULL AS ficha,
+             to_regprocedure('public.admin_save_employee_profile(text,uuid,text,text,text,text,uuid,date,text,date)') IS NOT NULL AS guardar
+    ) q
+  `]).trim();
+  assert.equal(check, '5|false|false|true|true');
+  const nameStillReadable = psql(db, ['-tAc', `SELECT has_column_privilege('anon', 'public.kiosk_employees', 'name', 'SELECT')`]).trim();
+  assert.equal(nameStillReadable, 't');
+
+  function fails(sql) {
+    try {
+      psql(db, ['-c', sql]);
+      return '';
+    } catch (err) {
+      return String(err.stderr || err.stdout || err.message);
+    }
+  }
+
+  const saved = psql(db, ['-tAc', `
+    SELECT public.admin_save_employee_profile(
+      'nfg-rh', '${uno}', 'Persona Uno', 'Analista', 'Planta', 'persona.uno@example.com',
+      '${dos}', DATE '2020-03-01', 'activo', NULL
+    ) ->> 'correo'
+  `]).trim();
+  assert.equal(saved, 'persona.uno@example.com');
+
+  const profile = psql(db, ['-tAc', `
+    SELECT (p ->> 'puesto') || '|' || (p ->> 'area') || '|' || (p ->> 'estatus') || '|' || (p -> 'saldo' ->> 'dias_derecho')
+    FROM (
+      SELECT public.admin_employee_profile('nfg-rh', '${uno}') AS p
+    ) q
+  `]).trim();
+  assert.equal(profile, 'Analista|Planta|activo|22');
+
+  assert.match(fails(`SELECT public.admin_employee_profile('otro', '${uno}')`), /Código de acceso incorrecto/);
+  assert.match(
+    fails(`SELECT public.admin_save_employee_profile('nfg-rh', '${uno}', 'Persona Uno', 'Analista', 'Planta', 'sin-arroba', '${dos}', DATE '2020-03-01', 'activo', NULL)`),
+    /correo/
+  );
+  assert.match(
+    fails(`SELECT public.admin_save_employee_profile('nfg-rh', '${uno}', 'Persona Uno', 'Analista', 'Planta', 'persona.uno@example.com', '${dos}', DATE '2020-03-01', 'baja', NULL)`),
+    /necesita su fecha/
+  );
+  assert.match(
+    fails(`SELECT public.admin_save_employee_profile('nfg-rh', '${uno}', 'Persona Uno', 'Analista', 'Planta', 'persona.uno@example.com', '${dos}', DATE '2020-03-01', 'activo', DATE '2024-01-01')`),
+    /no lleva fecha de baja/
+  );
+
+  const before = Number(psql(db, ['-tAc', `
+    SELECT public.admin_employee_profile('nfg-rh', '${uno}') -> 'faltas_mes' ->> 'total'
+  `]).trim());
+  psql(db, ['-c', `
+    INSERT INTO public.kiosk_attendance (employee_id, employee_name, action, timestamp)
+    VALUES ('${uno}', 'Persona Uno', 'checkin', now());
+  `]);
+  const after = Number(psql(db, ['-tAc', `
+    SELECT public.admin_employee_profile('nfg-rh', '${uno}') -> 'faltas_mes' ->> 'total'
+  `]).trim());
+  const todayIsWeekday = psql(db, ['-tAc', `
+    SELECT EXTRACT(DOW FROM (now() AT TIME ZONE 'America/Mexico_City'))::integer NOT IN (0, 6)
+  `]).trim();
+  if (todayIsWeekday === 'true') assert.equal(after, before - 1);
+
+  const people = psql(db, ['-tAc', `SELECT count(*) FROM public.kiosk_employees`]).trim();
+  assert.equal(people, '2');
+});

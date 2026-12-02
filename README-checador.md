@@ -38,10 +38,11 @@ Para la foto y la bitácora hay que correr, en el SQL Editor y en este orden:
 9. `sql/12_id_sin_ambiguedad.sql` — borra cualquier firma vieja de esas funciones y las vuelve a crear con la regla que evita el choque de `id`. No borra solicitudes. Al final muestra una consulta: `vacation_request_create` tiene que salir una sola vez, con argumentos `text, date, date, text`, `fija` en true y `suelto` en false.
 10. `sql/13_bitacora_festivos_vacaciones.sql` — si al solicitar vacaciones dice `Tabla fuera de la bitácora`. Mete solicitudes y festivos en la lista de la bitácora. No borra datos ni apaga la auditoría.
 11. `sql/14_saldo_vacaciones_y_dias_personales.sql` — saldo de vacaciones por antigüedad (LFT art. 76, reforma 2023) y días personales. Agrega `fecha_ingreso` al empleado. `created_at` del checador no es la fecha de ingreso. Sin esa fecha no se pueden pedir vacaciones. El derecho se gana en cada aniversario y no se arrastra al siguiente. Un día personal son 5 al año y máximo 2 en el mismo mes, y no puede pegarse a vacaciones. RH puede forzar solo el número de días del saldo, en la carga directa, y queda anotado. Sigue pidiendo fecha de ingreso y que las fechas caigan en el periodo vigente. No crea tablas nuevas, así que la lista de la bitácora no cambia. Al final, `anio_1` tiene que ser 12 y `anio_31` tiene que ser 32.
+12. `sql/15_perfil_colaborador.sql` — ficha de cada persona: puesto, área, correo de trabajo, estatus y fecha de baja. La antigüedad, el saldo, las solicitudes, los días tomados, los festivos, las entradas y las faltas del mes se calculan. No guarda salario, CURP, RFC, NSS, banco ni documentos. No trae datos de personas. Al final, `columnas_perfil` tiene que ser 5, `anon_lee_correo` y `anon_edita_correo` tienen que ser false, y `ficha` y `guardar` tienen que ser true.
 
-**No corras el paso 3** mientras el kiosko y la admin tengan que seguir con la llave anon y el esquema actual. `sql/03_seguridad_pin_y_admin.sql` queda para más adelante. Si algún día se corre, su `register_attendance` ya pide la foto y la huella.
+**No corras el paso 3** mientras el kiosko y la admin tengan que seguir con la llave anon y el esquema actual. `sql/03_seguridad_pin_y_admin.sql` sigue sin correrse. Si algún día se corre, su `register_attendance` ya pide la foto y la huella, y la anon key deja de leer el PIN y de escribir empleados directo. Hasta entonces el riesgo de abajo sigue abierto. El paso 15 no lo cierra: solo esconde el puesto, el área, el correo, el estatus y la fecha de baja de esa llave.
 
-Nadie aplicó estos archivos desde el cambio de la foto. Quedan en el repo para que los revise quien administra Supabase.
+Los archivos 01 y 02 ya se corrieron. El 15 se corre después del 14, una vez, en el SQL Editor. No hace falta repetir los que ya están aplicados.
 
 Los PIN asignados no se republican en este documento. Están en la base y se consultan desde la admin.
 
@@ -65,8 +66,9 @@ Los PIN asignados no se republican en este documento. Están en la base y se con
 2. Escribe el código de acceso (`nfg-rh` hasta que lo cambies) y pulsa **Entrar**.
 3. **Registros:** elige empleado (o Todos) y una fecha en hora de Ciudad de México. Cada renglón muestra fecha y hora de CDMX, empleado, Entrada o Salida, un enlace a Google Maps, **Ver foto** e **Historial**. La foto se abre con una URL firmada de 60 segundos. Si no hubo coordenadas, dice `sin ubicación`. Si el registro es viejo o vino de otro cliente, dice `sin foto`.
 4. **Verificar integridad** recorre la cadena de la bitácora y contrasta la huella de las fotos de esa lista. El último hash conviene copiarlo fuera de Supabase.
-5. Para agregar: nombre, PIN de 4 dígitos o **Generar PIN** (no repite los que ya están) y **Agregar**. En la ficha también está **Historial**.
+5. Para agregar: nombre, PIN de 4 dígitos o **Generar PIN** (no repite los que ya están) y **Agregar**. En la fila también está **Historial** y **Ficha**.
 6. **Borrar** pide confirmación. Si esa persona **ya tiene asistencia**, no se borra la ficha ni se toca `kiosk_attendance`: no sabemos si la base borraría el historial en cascada, y no se cambia esa relación. Si **no** tiene asistencia, solo se quita la ficha. La bitácora, si ya existe, conserva el intento.
+7. **Ficha** abre el perfil. RH edita nombre, puesto, área, correo de trabajo, manager, fecha de ingreso, estatus y fecha de baja. Abajo se ve la antigüedad, el saldo de vacaciones, las solicitudes, los días ya aprobados, los festivos del año, las últimas checadas y las faltas del mes. En el celular la ficha ocupa la pantalla y se desplaza. Hace falta el SQL 15. La carga masiva de esos datos no va en el código: la plantilla vacía está en `plantilla-perfil-colaborador.csv`.
 
 **Cerrar sesión** olvida el código en esa pestaña.
 
@@ -74,7 +76,7 @@ En la misma página, **Días que no cuentan como falta** (hace falta el SQL 10):
 
 1. **Festivo:** fecha y nombre, por ejemplo 25/12/2026 Navidad, y **Agregar festivo**. **Editar** y **Borrar** están en la fila. Aplica a toda la empresa.
 2. **Agregar descanso obligatorio de ese año** propone los de la LFT artículo 74 (Año Nuevo, Constitución, Juárez, Trabajo, Independencia, Revolución, Navidad y, cada seis años, el 1 de diciembre). No pisa los que ya están. Después se pueden cambiar el nombre o borrar. El día de la elección no viene incluido.
-3. En la ficha de cada persona, la columna **Manager** elige a su jefe directo. Nadie puede ser su propio manager. Si queda en **Sin manager**, esa persona puede pedir vacaciones, pero el primer visto bueno no existe hasta que RH asigne a alguien.
+3. En la lista, la columna **Manager** elige a su jefe directo. Nadie puede ser su propio manager. Si queda en **Sin manager**, esa persona puede pedir vacaciones, pero el primer visto bueno no existe hasta que RH asigne a alguien. La ficha también puede cambiar el manager.
 4. **Cargar ya aprobadas** es la excepción: RH deja unas vacaciones aprobadas sin las dos firmas. Queda anotado como carga directa. **Aprobar** solo aparece cuando el manager ya dijo que sí. **Rechazar** puede usarse antes o después. **Cancelar** las saca del tablero.
 
 La persona pide las suyas en `vacaciones.html` (también hay un enlace en el kiosko), con su PIN. Ve solo sus solicitudes y, si es manager, las pendientes de su equipo. No entra a la admin.
@@ -131,4 +133,13 @@ La propuesta está en `sql/05_retencion_fotos_asistencia.sql`. No está activa. 
 
 ## Riesgo de la llave anon
 
-El código de la admin solo evita que la pantalla quede abierta de un clic. Está en `checador.js`, el repositorio es público y la llave anon del sitio puede leer y escribir `kiosk_employees` y `kiosk_attendance`, incluidos los PIN, porque el paso 3 no está aplicado. Quien tenga el enlace puede saltarse la pantalla. El bucket de fotos es privado, pero esa misma llave puede pedir una URL firmada de una foto cuya ruta ya esté en un registro. No pongas datos más sensibles detrás de esta página. El archivo `sql/02_seed_empleados.sql` también lista los PIN que ya se dieron de alta.
+El código de la admin solo evita que la pantalla quede abierta de un clic. Está en `checador.js`, el repositorio es público y la llave anon del sitio puede leer y escribir `kiosk_employees` y `kiosk_attendance`, incluidos los PIN, porque el paso 3 no está aplicado. Quien tenga el enlace puede saltarse la pantalla. El bucket de fotos es privado, pero esa misma llave puede pedir una URL firmada de una foto cuya ruta ya esté en un registro.
+
+El paso 15 quita a esa llave el permiso de leer y editar puesto, área, correo, estatus y fecha de baja. Esas columnas solo salen por la función de la ficha, y la función pide el código de la admin. El resto de la fila —nombre, PIN, manager y las checadas— sigue abierto mientras el paso 3 no se corra. El código de la admin viaja en la petición del navegador. No pongas salario, CURP, RFC, NSS, banco ni documentos en esta página. El archivo `sql/02_seed_empleados.sql` también lista los PIN que ya se dieron de alta.
+
+Orden recomendado para quien administra Supabase:
+
+1. No repetir `sql/01` ni `sql/02`.
+2. Si todavía no están, correr en este orden los que falten: `sql/04`, `sql/06`, `sql/07`, `sql/08`, `sql/09`, `sql/10`, `sql/12`, `sql/13`, `sql/14`. El `sql/11` solo hace falta si el `sql/12` no se corrió.
+3. Correr `sql/15_perfil_colaborador.sql` y revisar la consulta del final.
+4. Dejar `sql/03_seguridad_pin_y_admin.sql` para después. Corrérlo ahora cambia el registro del kiosko: la checada nueva tiene que pasar por `register_attendance` con foto. Hasta que se corra, el PIN y el resto de la ficha que no sea puesto, área, correo, estatus o fecha de baja siguen al alcance de la llave pública.
