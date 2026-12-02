@@ -44,7 +44,7 @@
       display: block; font-size: 10px; letter-spacing: 0.15em;
       text-transform: uppercase; color: #888; margin-bottom: 6px;
     }
-    input[type="password"], input[type="text"], input[type="search"], input[type="date"], input[type="number"], select {
+    input[type="password"], input[type="text"], input[type="search"], input[type="date"], input[type="number"], input[type="email"], select {
       width: 100%; background: #fff; border: 1px solid #d8d6d0; border-radius: 4px;
       font-family: 'DM Mono', monospace; font-size: 14px; color: #1a1a18;
       padding: 10px 12px; outline: none;
@@ -98,10 +98,27 @@
     .suggest input[type="number"] { width: 120px; }
     .split { margin-top: 22px; padding-top: 8px; border-top: 1px solid #eee; }
     tr.editing td { background: #f7f6f1; }
+    .profile-card {
+      background: #fff; border-radius: 8px; max-width: 720px; width: 100%;
+      padding: 18px; max-height: 92vh; overflow: auto;
+    }
+    .profile-card h2 { font-family: 'Syne', sans-serif; font-size: 20px; margin-bottom: 6px; }
+    .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+    .profile-grid .span-2 { grid-column: 1 / -1; }
+    .profile-card input, .profile-card select { font-size: 16px; }
+    .profile-block { margin-top: 16px; }
+    .profile-block p { color: #444; font-size: 13px; line-height: 1.5; }
+    .badge-baja { color: #8c2020; font-size: 11px; margin-top: 4px; }
     @media (max-width: 720px) {
+      body { padding: 16px 12px 40px; }
+      .page { max-width: 100%; }
       .add-grid { grid-template-columns: 1fr 1fr; }
       .add-grid .span-2 { grid-column: 1 / -1; }
-      .filters, .form-holiday, .form-vacation { grid-template-columns: 1fr; }
+      .filters, .form-holiday, .form-vacation, .profile-grid { grid-template-columns: 1fr; }
+      .overlay { padding: 0; align-items: flex-end; }
+      .profile-card { max-height: 94vh; border-radius: 12px 12px 0 0; padding: 16px 14px 28px; }
+      .header .title { font-size: 22px; }
+      th, td { padding: 10px 8px; }
     }
   </style>
 </head>
@@ -325,6 +342,86 @@
   </section>
 </div>
 
+<div class="overlay" id="perfilOverlay" hidden>
+  <div class="profile-card" role="dialog" aria-modal="true" aria-labelledby="perfilTitle">
+    <h2 id="perfilTitle">Ficha</h2>
+    <p class="note" id="perfilIntro">Datos de trabajo y lo que el checador ya tiene de esta persona. No se guarda salario ni documentos.</p>
+    <form id="perfilForm">
+      <div class="profile-grid">
+        <div class="span-2">
+          <label for="perfilNombre">Nombre</label>
+          <input id="perfilNombre" type="text" maxlength="120" autocomplete="off" required />
+        </div>
+        <div>
+          <label for="perfilPuesto">Puesto</label>
+          <input id="perfilPuesto" type="text" maxlength="80" autocomplete="off" />
+        </div>
+        <div>
+          <label for="perfilArea">Área</label>
+          <input id="perfilArea" type="text" maxlength="80" autocomplete="off" />
+        </div>
+        <div class="span-2">
+          <label for="perfilCorreo">Correo de trabajo</label>
+          <input id="perfilCorreo" type="email" maxlength="120" autocomplete="off" inputmode="email" />
+        </div>
+        <div>
+          <label for="perfilManager">Manager</label>
+          <select id="perfilManager"></select>
+        </div>
+        <div>
+          <label for="perfilIngreso">Fecha de ingreso</label>
+          <input id="perfilIngreso" type="date" />
+        </div>
+        <div>
+          <label for="perfilEstatus">Estatus</label>
+          <select id="perfilEstatus">
+            <option value="activo">Activo</option>
+            <option value="baja">Baja</option>
+          </select>
+        </div>
+        <div>
+          <label for="perfilBaja">Fecha de baja</label>
+          <input id="perfilBaja" type="date" />
+        </div>
+      </div>
+      <div class="row-actions" style="margin-top:14px">
+        <button class="btn" id="perfilSave" type="submit">Guardar datos</button>
+        <button class="btn btn-outline" id="perfilClose" type="button">Cerrar</button>
+      </div>
+    </form>
+    <div class="status-bar" id="perfilStatus" role="status"></div>
+    <div class="profile-block">
+      <h3 class="subhead">Antigüedad</h3>
+      <p id="perfilAntiguedad"></p>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Saldo de vacaciones</h3>
+      <p id="perfilSaldo"></p>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Solicitudes</h3>
+      <div class="table-wrap" id="perfilSolicitudes"></div>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Días tomados</h3>
+      <div id="perfilTomados"></div>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Festivos de este año</h3>
+      <div id="perfilFestivos"></div>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Entradas recientes</h3>
+      <div class="table-wrap" id="perfilEntradas"></div>
+    </div>
+    <div class="profile-block">
+      <h3 class="subhead">Faltas de este mes</h3>
+      <p class="note">Un día hábil hasta hoy, sin festivo, sin vacaciones o día personal ya aprobados, y sin entrada. Lo que sigue pendiente cuenta como falta.</p>
+      <div id="perfilFaltas"></div>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="historyOverlay" hidden>
   <div class="history-card" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
     <h2 id="historyTitle">Historial</h2>
@@ -343,7 +440,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=96426b0879fe"></script>
+<script src="checador.js?v=2f50f2881b09"></script>
 <script>
   const $ = id => document.getElementById(id);
   let accessCode = '';
@@ -356,6 +453,8 @@
   let vacationEditId = null;
   let managerOf = {};
   let hireDateOf = {};
+  let statusOf = {};
+  let profileId = null;
 
   function setStatus(el, msg, type) {
     el.textContent = msg || '';
@@ -611,9 +710,11 @@
       const mgrRows = await Checador.adminListManagers(accessCode) || [];
       managerOf = {};
       hireDateOf = {};
+      statusOf = {};
       mgrRows.forEach(row => {
         managerOf[row.id] = row.manager_id || '';
         hireDateOf[row.id] = row.fecha_ingreso ? String(row.fecha_ingreso).slice(0, 10) : '';
+        statusOf[row.id] = row.estatus || '';
       });
       render();
       diasReady = true;
@@ -989,6 +1090,12 @@
       const tr = document.createElement('tr');
       const name = document.createElement('td');
       name.textContent = row.name;
+      if (statusOf[row.id] === 'baja') {
+        const badge = document.createElement('div');
+        badge.className = 'badge-baja';
+        badge.textContent = 'Baja';
+        name.appendChild(badge);
+      }
       const pin = document.createElement('td');
       pin.className = 'pin';
       pin.textContent = Checador.padPin(row.pin) || '—';
@@ -1028,6 +1135,11 @@
       mgr.appendChild(sel);
       const actions = document.createElement('td');
       actions.className = 'row-actions';
+      const ficha = document.createElement('button');
+      ficha.type = 'button';
+      ficha.className = 'btn btn-outline photo-btn';
+      ficha.textContent = 'Ficha';
+      ficha.addEventListener('click', () => openProfile(row));
       const hist = document.createElement('button');
       hist.type = 'button';
       hist.className = 'btn btn-outline photo-btn';
@@ -1038,7 +1150,7 @@
       btn.className = 'btn btn-danger';
       btn.textContent = 'Borrar';
       btn.addEventListener('click', () => removeEmployee(row));
-      actions.append(hist, btn);
+      actions.append(ficha, hist, btn);
       tr.append(name, pin, alta, ingreso, mgr, actions);
       body.appendChild(tr);
     });
@@ -1218,6 +1330,165 @@
   $('vacFilter').addEventListener('change', renderVacations);
   $('vacEmp').addEventListener('change', () => showVacationBalance($('vacEmp').value));
 
+  function tipoLabel(value) {
+    return value === 'personal' ? 'Día personal' : 'Vacaciones';
+  }
+
+  function fillProfileManagers(selectedId) {
+    const sel = $('perfilManager');
+    sel.replaceChildren();
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Sin manager';
+    sel.appendChild(none);
+    employees
+      .slice()
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
+      .forEach(other => {
+        if (other.id === profileId) return;
+        const opt = document.createElement('option');
+        opt.value = other.id;
+        opt.textContent = other.name;
+        sel.appendChild(opt);
+      });
+    sel.value = selectedId && [...sel.options].some(opt => opt.value === selectedId) ? selectedId : '';
+  }
+
+  function syncBajaField() {
+    const baja = $('perfilEstatus').value === 'baja';
+    $('perfilBaja').disabled = !baja;
+    if (!baja) $('perfilBaja').value = '';
+  }
+
+  function fillLines(target, rows, emptyText) {
+    target.replaceChildren();
+    if (!rows.length) {
+      const p = document.createElement('p');
+      p.textContent = emptyText;
+      target.appendChild(p);
+      return;
+    }
+    const list = document.createElement('div');
+    rows.forEach(text => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      list.appendChild(p);
+    });
+    target.appendChild(list);
+  }
+
+  function paintProfile(profile) {
+    $('perfilTitle').textContent = 'Ficha de ' + (profile.nombre || 'la persona');
+    $('perfilNombre').value = profile.nombre || '';
+    $('perfilPuesto').value = profile.puesto || '';
+    $('perfilArea').value = profile.area || '';
+    $('perfilCorreo').value = profile.correo || '';
+    $('perfilIngreso').value = profile.fecha_ingreso ? String(profile.fecha_ingreso).slice(0, 10) : '';
+    $('perfilEstatus').value = profile.estatus === 'baja' ? 'baja' : 'activo';
+    $('perfilBaja').value = profile.fecha_baja ? String(profile.fecha_baja).slice(0, 10) : '';
+    fillProfileManagers(profile.manager_id || '');
+    syncBajaField();
+    const alta = profile.alta_checador ? ' Alta en el checador: ' + fmtAlta(profile.alta_checador) + '.' : '';
+    $('perfilAntiguedad').textContent = (profile.antiguedad || 'Sin fecha de ingreso') + '.' + alta;
+    $('perfilSaldo').textContent = Checador.describeBalance(profile.saldo) || 'El saldo aparece cuando la base ya tiene el paso 14.';
+
+    const solicitudes = Array.isArray(profile.solicitudes) ? profile.solicitudes : [];
+    fillLines(
+      $('perfilSolicitudes'),
+      solicitudes.map(row => tipoLabel(row.tipo) + ' · ' + Checador.formatYmd(row.inicio) + ' a ' + Checador.formatYmd(row.fin) + ' · ' + Checador.vacationStatusLabel(row.estado) + (row.nota ? ' · ' + row.nota : '')),
+      'No hay solicitudes.'
+    );
+
+    const tomados = Array.isArray(profile.dias_tomados) ? profile.dias_tomados : [];
+    const tomadosLines = tomados.map(row => tipoLabel(row.tipo) + ' · ' + Checador.formatYmd(row.inicio) + ' a ' + Checador.formatYmd(row.fin) + ' · ' + (row.dias_habiles || 0) + ' día(s) hábiles');
+    if (tomadosLines.length) tomadosLines.unshift('Total de días hábiles ya aprobados: ' + (profile.dias_tomados_total || 0) + '.');
+    fillLines($('perfilTomados'), tomadosLines, 'Todavía no hay días aprobados.');
+
+    const festivos = Array.isArray(profile.festivos) ? profile.festivos : [];
+    fillLines(
+      $('perfilFestivos'),
+      festivos.map(row => Checador.formatYmd(row.fecha) + ' · ' + (row.nombre || 'Festivo')),
+      'Este año no hay festivos cargados.'
+    );
+
+    const entradas = Array.isArray(profile.entradas) ? profile.entradas : [];
+    fillLines(
+      $('perfilEntradas'),
+      entradas.map(row => Checador.formatCdmx(row.cuando) + ' · ' + Checador.actionLabel(row.accion)),
+      'No hay checadas.'
+    );
+
+    const faltas = profile.faltas_mes || {};
+    const fechas = Array.isArray(faltas.fechas) ? faltas.fechas : [];
+    const faltaLines = ['Total: ' + (faltas.total || 0) + '.'];
+    fechas.forEach(day => faltaLines.push(Checador.formatYmd(day)));
+    fillLines($('perfilFaltas'), fechas.length || faltas.total ? faltaLines : [], 'No hay faltas en lo que va del mes.');
+  }
+
+  function applyProfileToList(profile) {
+    const row = employees.find(item => item.id === profile.id);
+    if (row) row.name = profile.nombre || row.name;
+    managerOf[profile.id] = profile.manager_id || '';
+    hireDateOf[profile.id] = profile.fecha_ingreso ? String(profile.fecha_ingreso).slice(0, 10) : '';
+    statusOf[profile.id] = profile.estatus || 'activo';
+    render();
+    fillRecordEmployees();
+    fillVacationEmployees();
+  }
+
+  async function openProfile(row) {
+    profileId = row.id;
+    $('perfilOverlay').hidden = false;
+    $('perfilTitle').textContent = 'Ficha de ' + (row.name || 'la persona');
+    setStatus($('perfilStatus'), 'Cargando ficha…');
+    $('perfilSave').disabled = true;
+    try {
+      const profile = await Checador.adminEmployeeProfile(accessCode, row.id);
+      paintProfile(profile || {});
+      setStatus($('perfilStatus'), '');
+    } catch (err) {
+      setStatus($('perfilStatus'), err.message, 'error');
+    } finally {
+      $('perfilSave').disabled = false;
+    }
+  }
+
+  function closeProfile() {
+    $('perfilOverlay').hidden = true;
+    profileId = null;
+    setStatus($('perfilStatus'), '');
+  }
+
+  $('perfilEstatus').addEventListener('change', syncBajaField);
+  syncBajaField();
+  $('perfilClose').addEventListener('click', closeProfile);
+  $('perfilForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!profileId) return;
+    $('perfilSave').disabled = true;
+    setStatus($('perfilStatus'), 'Guardando…');
+    try {
+      const saved = await Checador.adminSaveEmployeeProfile(accessCode, {
+        id: profileId,
+        nombre: $('perfilNombre').value,
+        puesto: $('perfilPuesto').value,
+        area: $('perfilArea').value,
+        correo: $('perfilCorreo').value,
+        manager_id: $('perfilManager').value || null,
+        fecha_ingreso: $('perfilIngreso').value || null,
+        estatus: $('perfilEstatus').value,
+        fecha_baja: $('perfilBaja').value || null
+      });
+      paintProfile(saved || {});
+      applyProfileToList(saved || { id: profileId });
+      setStatus($('perfilStatus'), 'Datos guardados.', 'ok');
+    } catch (err) {
+      setStatus($('perfilStatus'), err.message, 'error');
+    } finally {
+      $('perfilSave').disabled = false;
+    }
+  });
+
   $('btnLogout').addEventListener('click', () => {
     forget();
     accessCode = '';
@@ -1227,6 +1498,7 @@
     diasReady = false;
     holidayEditId = null;
     vacationEditId = null;
+    closeProfile();
     Checador.resetClientState();
     $('accessCode').value = '';
     $('app').hidden = true;

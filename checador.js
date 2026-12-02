@@ -1268,6 +1268,57 @@
     return status || '—';
   }
 
+  function assertWorkDate(value, message) {
+    const text = String(value || '').slice(0, 10);
+    if (!isYmd(text)) throw new Error(message);
+    const year = Number(text.slice(0, 4));
+    if (year < 1970 || year > 2100 || text > todayCdmx()) throw new Error(message);
+    return text;
+  }
+
+  function cleanOptionalText(value, label, max) {
+    const text = normalizeName(value || '');
+    if (!text) return null;
+    if (text.length < 2 || text.length > max) {
+      throw new Error(label + ' debe tener entre 2 y ' + max + ' caracteres');
+    }
+    return text;
+  }
+
+  function validateEmployeeProfile(input) {
+    const src = input || {};
+    assertId(src.id);
+    const name = normalizeName(src.nombre || src.name || '');
+    if (name.length < 2 || name.length > 120) {
+      throw new Error('El nombre debe tener entre 2 y 120 caracteres');
+    }
+    const puesto = cleanOptionalText(src.puesto, 'El puesto', 80);
+    const area = cleanOptionalText(src.area, 'El área', 80);
+    const correo = String(src.correo || '').trim().toLowerCase();
+    if (correo && !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(correo)) {
+      throw new Error('El correo de trabajo no es válido');
+    }
+    const estatus = src.estatus === 'baja' ? 'baja' : 'activo';
+    const ingreso = src.fecha_ingreso ? assertWorkDate(src.fecha_ingreso, 'La fecha de ingreso tiene que estar entre 1970 y hoy') : null;
+    const baja = src.fecha_baja ? assertWorkDate(src.fecha_baja, 'La fecha de baja tiene que estar entre 1970 y hoy') : null;
+    if (estatus === 'activo' && baja) throw new Error('Una persona activa no lleva fecha de baja');
+    if (estatus === 'baja' && !baja) throw new Error('La baja necesita su fecha');
+    if (ingreso && baja && baja < ingreso) throw new Error('La fecha de baja no puede ser anterior al ingreso');
+    if (src.manager_id) assertId(src.manager_id);
+    if (src.manager_id && src.manager_id === src.id) throw new Error('Una persona no puede ser su propio manager');
+    return {
+      id: String(src.id),
+      nombre: name,
+      puesto: puesto,
+      area: area,
+      correo: correo || null,
+      manager_id: src.manager_id || null,
+      fecha_ingreso: ingreso,
+      estatus: estatus,
+      fecha_baja: estatus === 'baja' ? baja : null
+    };
+  }
+
   function describeBalance(balance) {
     if (!balance || typeof balance !== 'object') return '';
     const parts = [];
@@ -1619,6 +1670,55 @@
     }
   }
 
+  function profileSchemaError() {
+    const err = new Error('Falta la ficha del colaborador. Corre sql/15_perfil_colaborador.sql en Supabase.');
+    err.code = 'PERFIL_SCHEMA';
+    return err;
+  }
+
+  function unwrapProfile(row) {
+    if (!row || typeof row !== 'object') return null;
+    if (row.admin_employee_profile && typeof row.admin_employee_profile === 'object') return row.admin_employee_profile;
+    if (row.admin_save_employee_profile && typeof row.admin_save_employee_profile === 'object') return row.admin_save_employee_profile;
+    return row;
+  }
+
+  async function adminEmployeeProfile(code, employeeId) {
+    assertId(employeeId);
+    try {
+      const rows = await rpc('admin_employee_profile', {
+        p_code: String(code || ''),
+        p_employee_id: employeeId
+      });
+      return unwrapProfile(rows[0]);
+    } catch (err) {
+      if (isMissingFunction(err)) throw profileSchemaError();
+      throw err;
+    }
+  }
+
+  async function adminSaveEmployeeProfile(code, input) {
+    const clean = validateEmployeeProfile(input);
+    try {
+      const rows = await rpc('admin_save_employee_profile', {
+        p_code: String(code || ''),
+        p_employee_id: clean.id,
+        p_name: clean.nombre,
+        p_puesto: clean.puesto,
+        p_area: clean.area,
+        p_correo: clean.correo,
+        p_manager_id: clean.manager_id,
+        p_fecha_ingreso: clean.fecha_ingreso,
+        p_estatus: clean.estatus,
+        p_fecha_baja: clean.fecha_baja
+      });
+      return unwrapProfile(rows[0]);
+    } catch (err) {
+      if (isMissingFunction(err)) throw profileSchemaError();
+      throw err;
+    }
+  }
+
   async function adminSetManager(code, employeeId, managerId) {
     assertId(employeeId);
     if (managerId) assertId(managerId);
@@ -1838,6 +1938,7 @@
     vacationStatusLabel,
     vacationBlocksOverlap,
     describeBalance,
+    validateEmployeeProfile,
     isDiasSchemaError,
     listExcusedCalendar,
     adminListHolidays,
@@ -1850,6 +1951,8 @@
     adminSetManager,
     adminSetHireDate,
     adminEmployeeBalance,
+    adminEmployeeProfile,
+    adminSaveEmployeeProfile,
     adminDecideVacation,
     vacationPortal,
     vacationRequestCreate,
