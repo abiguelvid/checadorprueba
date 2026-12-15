@@ -86,9 +86,10 @@
     .cal-day.red     { background: #faeaea; border-color: #d88080; }
     .cal-day.festivo { background: #e7eef8; border-color: #8eadd4; }
     .cal-day.vacaciones { background: #f3e9f8; border-color: #c4a0d4; }
+    .cal-day.personal { background: #f3e9f8; border-color: #c4a0d4; }
     .excuse-label { font-size: 8px; letter-spacing: 0.04em; text-transform: uppercase; text-align: center; margin-top: 3px; line-height: 1.2; }
     .cal-day.festivo .excuse-label { color: #2c466c; }
-    .cal-day.vacaciones .excuse-label { color: #5c3a6e; }
+    .cal-day.vacaciones .excuse-label, .cal-day.personal .excuse-label { color: #5c3a6e; }
     .day-num { font-size: 13px; font-weight: 500; color: #1a1a18; line-height: 1; }
     .cal-day.green  .day-num { color: #27500a; }
     .cal-day.yellow .day-num { color: #7a5200; }
@@ -173,7 +174,7 @@
     <div class="leg"><div class="leg-dot" style="background:#d4a017"></div> Entrada 9:30–11:00</div>
     <div class="leg"><div class="leg-dot" style="background:#d88080"></div> Entrada después 11:00 / sin registro</div>
     <div class="leg"><div class="leg-dot" style="background:#8eadd4"></div> Festivo</div>
-    <div class="leg"><div class="leg-dot" style="background:#c4a0d4"></div> Vacaciones</div>
+    <div class="leg"><div class="leg-dot" style="background:#c4a0d4"></div> Vacaciones o día personal</div>
     <div class="leg" style="margin-left:8px; border-left:1px solid #ddd; padding-left:16px;">
       <div class="dot-in" style="width:9px;height:9px;border-radius:50%;background:#639922;flex-shrink:0"></div> Entrada
     </div>
@@ -195,7 +196,7 @@
 
 </div>
 
-<script src="checador.js?v=c9ced0da3f3b"></script>
+<script src="checador.js?v=3361325f5cf3"></script>
 <script>
 /* ── Estado global ── */
 const now = new Date();
@@ -203,7 +204,7 @@ let calYear  = now.getFullYear();
 let calMonth = now.getMonth();
 let dayMap   = {};   // dayKey → { inRec, outRec, cls, ymd }
 let employees = [];
-let periodExcuse = { holidaysByDate: {}, vacations: [], available: false };
+let periodExcuse = { holidaysByDate: {}, vacations: [], pending: [], available: false };
 
 const MONTHS_ES   = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const DAYS_ES     = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -290,6 +291,7 @@ async function loadData() {
     const nextExcuse = {
       holidaysByDate: Checador.indexHolidays(excused.holidays),
       vacations: Checador.normalizeVacations(excused.vacations),
+      pending: Checador.normalizeVacations(excused.pending || []),
       available: !!excused.available
     };
     const rows = await Checador.fetchAttendance(empId, dateFrom, dateTo);
@@ -330,7 +332,7 @@ async function loadData() {
     const totalIn = Object.keys(ins).length;
     const excusedDays = countExcusedWeekdays(fromYmd, toYmd);
     const extra = excusedDays
-      ? ' ' + excusedDays + ' días de festivo o vacaciones no cuentan como falta.'
+      ? ' ' + excusedDays + ' días de festivo, vacaciones o día personal no cuentan como falta.'
       : '';
     setStatus(`${totalIn} días con entrada cargados — ${empName}.` + extra, 'ok');
 
@@ -358,6 +360,17 @@ function todayYmdMx() {
 }
 function excuseOn(ymd) {
   return Checador.excuseForDay(ymd, periodExcuse.holidaysByDate, periodExcuse.vacations);
+}
+function pendingOn(ymd) {
+  return Checador.pendingPermissionForDay(ymd, periodExcuse.pending || []);
+}
+function excuseStatusText(excuse, pending) {
+  if (excuse) {
+    if (excuse.kind === 'festivo') return 'Festivo: ' + String(excuse.label).replace(/"/g, "'");
+    return excuse.label || 'Vacaciones';
+  }
+  if (pending) return pending.label || 'Permiso pendiente';
+  return '';
 }
 function countExcusedWeekdays(fromYmd, toYmd) {
   const tally = Checador.tallyAttendance({
@@ -396,7 +409,7 @@ function updateKPIs(fy, fm, ty, tm) {
   $('kPct').textContent    = summary.punctuality + '%';
   const excusedDays = summary.holidayDays + summary.vacationDays;
   $('excuseNote').textContent = excusedDays
-    ? 'En este periodo, ' + excusedDays + ' días de entre semana son festivo o vacaciones y no cuentan como falta.'
+    ? 'En este periodo, ' + excusedDays + ' días de entre semana son festivo, vacaciones o día personal y no cuentan como falta.'
     : '';
 }
 
@@ -441,6 +454,7 @@ function renderCalendar() {
     const key     = `${calYear}-${calMonth}-${day}`;
     const ymd     = calYear + '-' + String(calMonth + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
     const excuse  = excuseOn(ymd);
+    const pending = pendingOn(ymd);
     const isFuture = dayDate > todayMx && key !== todayKey;
 
     const cell = document.createElement('div');
@@ -511,7 +525,12 @@ function renderCalendar() {
       if (excuse && !isWknd) {
         const tag = document.createElement('div');
         tag.className = 'excuse-label';
-        tag.textContent = excuse.kind === 'festivo' ? 'Festivo' : 'Vacaciones';
+        tag.textContent = excuse.kind === 'festivo' ? 'Festivo' : (excuse.label || 'Vacaciones');
+        cell.appendChild(tag);
+      } else if (pending && !isWknd) {
+        const tag = document.createElement('div');
+        tag.className = 'excuse-label';
+        tag.textContent = 'Permiso pendiente';
         cell.appendChild(tag);
       }
 
@@ -523,8 +542,8 @@ function renderCalendar() {
         excuse && !isWknd
           ? (excuse.kind === 'festivo'
             ? 'Festivo: <b>' + esc(excuse.label) + '</b>. No cuenta como falta.'
-            : 'Vacaciones. No cuenta como falta.')
-          : '',
+            : esc(excuse.label || 'Vacaciones') + '. No cuenta como falta.')
+          : (pending && !isWknd ? 'Permiso pendiente. Sigue contando como falta hasta que se apruebe.' : ''),
         `<span style="color:#aaa;font-size:10px">${durStr}</span>`,
         mapAnchor('Ubicación entrada', rec.inRec),
         rec.outRec ? mapAnchor('Ubicación salida', rec.outRec) : ''
@@ -532,14 +551,21 @@ function renderCalendar() {
       tip.innerHTML = lines.join('<br>');
 
     } else if (excuse && !isWknd) {
-      cell.classList.add(excuse.kind);
+      cell.classList.add(excuse.kind === 'personal' ? 'personal' : excuse.kind);
       const tag = document.createElement('div');
       tag.className = 'excuse-label';
-      tag.textContent = excuse.kind === 'festivo' ? 'Festivo' : 'Vacaciones';
+      tag.textContent = excuse.kind === 'festivo' ? 'Festivo' : (excuse.label || 'Vacaciones');
       cell.appendChild(tag);
       tip.innerHTML = excuse.kind === 'festivo'
         ? 'Festivo: <b>' + esc(excuse.label) + '</b><br>No cuenta como falta.'
-        : 'Vacaciones.<br>No cuenta como falta.';
+        : esc(excuse.label || 'Vacaciones') + '.<br>No cuenta como falta.';
+    } else if (pending && !isWknd && !isFuture) {
+      cell.classList.add('red');
+      const tag = document.createElement('div');
+      tag.className = 'excuse-label';
+      tag.textContent = 'Permiso pendiente';
+      cell.appendChild(tag);
+      tip.innerHTML = 'Permiso pendiente.<br>Sigue contando como falta hasta que se apruebe.';
     } else if (!isWknd && !isFuture) {
       cell.classList.add('red');
       tip.textContent = 'Sin registro de entrada';
@@ -617,10 +643,9 @@ function exportCSV() {
         const fechaStr = `${String(iter.getDate()).padStart(2,'0')}/${String(iter.getMonth()+1).padStart(2,'0')}/${iter.getFullYear()}`;
         const ymd = iter.getFullYear() + '-' + String(iter.getMonth() + 1).padStart(2, '0') + '-' + String(iter.getDate()).padStart(2, '0');
         const excuse = excuseOn(ymd);
+        const pending = pendingOn(ymd);
         const rec = dayMap[key];
-        const excuseStatus = excuse
-          ? (excuse.kind === 'festivo' ? 'Festivo: ' + String(excuse.label).replace(/"/g, "'") : 'Vacaciones')
-          : '';
+        const excuseStatus = excuseStatusText(excuse, pending);
         if (rec && rec.inRec) {
           const outStr = rec.outRec ? rec.outRec.timeStr : '—';
           const summary = rec.summary || Checador.summarizeDay([]);

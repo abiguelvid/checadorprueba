@@ -1252,6 +1252,8 @@
         employee_id: row && row.employee_id || null,
         start_date: String(row && row.start_date || '').slice(0, 10),
         end_date: String(row && row.end_date || '').slice(0, 10),
+        request_type: row && row.request_type === 'personal' ? 'personal' : 'vacaciones',
+        status: row && row.status ? String(row.status) : 'approved',
         note: row && row.note ? normalizeName(row.note) : ''
       };
     }).filter(function (row) {
@@ -1362,10 +1364,24 @@
     const holidayName = holidaysByDate && holidaysByDate[text];
     if (holidayName) return { kind: 'festivo', label: holidayName };
     const hit = (vacations || []).find(function (row) {
-      return text >= row.start_date && text <= row.end_date;
+      return text >= row.start_date && text <= row.end_date && row.status !== 'pending_manager' && row.status !== 'pending_hr';
     });
-    if (hit) return { kind: 'vacaciones', label: 'Vacaciones' };
+    if (hit) {
+      if (hit.request_type === 'personal') return { kind: 'personal', label: 'Día personal' };
+      return { kind: 'vacaciones', label: 'Vacaciones' };
+    }
     return null;
+  }
+
+  function pendingPermissionForDay(ymd, permissions) {
+    const text = String(ymd || '').slice(0, 10);
+    if (!isYmd(text)) return null;
+    const hit = (permissions || []).find(function (row) {
+      return text >= row.start_date && text <= row.end_date
+        && (row.status === 'pending_manager' || row.status === 'pending_hr' || row.estado === 'pendiente');
+    });
+    if (!hit) return null;
+    return { kind: 'pendiente', label: 'Permiso pendiente' };
   }
 
   function rangesOverlap(aStart, aEnd, bStart, bEnd) {
@@ -1535,19 +1551,44 @@
     try {
       const holidays = await request(holidayPath) || [];
       let vacations = [];
+      let pending = [];
       if (employeeId) {
-        vacations = await request(
-          'kiosk_approved_vacations?select=employee_id,start_date,end_date'
+        const base = 'kiosk_approved_vacations?select=employee_id,start_date,end_date'
           + '&employee_id=eq.' + employeeId
           + '&start_date=lte.' + to
           + '&end_date=gte.' + from
-          + '&limit=1000'
-        ) || [];
+          + '&limit=1000';
+        const withType = base.replace('end_date', 'end_date,request_type');
+        try {
+          vacations = await request(withType) || [];
+        } catch (errType) {
+          if (!isMissingNamedColumn(errType, 'request_type')) throw errType;
+          vacations = await request(base) || [];
+        }
+        try {
+          const rows = await rpc('kiosk_permisos_en_periodo', {
+            p_employee_id: employeeId,
+            p_desde: from,
+            p_hasta: to
+          }) || [];
+          pending = rows.filter(function (row) { return row.estado === 'pendiente'; }).map(function (row) {
+            return {
+              employee_id: row.employee_id,
+              start_date: String(row.inicio || '').slice(0, 10),
+              end_date: String(row.fin || '').slice(0, 10),
+              request_type: row.tipo === 'personal' ? 'personal' : 'vacaciones',
+              status: 'pending_hr',
+              estado: 'pendiente'
+            };
+          });
+        } catch (_) {
+          pending = [];
+        }
       }
-      return { available: true, holidays: holidays, vacations: vacations };
+      return { available: true, holidays: holidays, vacations: vacations, pending: pending };
     } catch (err) {
       if (isMissingRelation(err, 'kiosk_holidays') || isMissingRelation(err, 'kiosk_approved_vacations') || isMissingRelation(err, 'kiosk_vacation_requests')) {
-        return { available: false, holidays: [], vacations: [] };
+        return { available: false, holidays: [], vacations: [], pending: [] };
       }
       throw err;
     }
@@ -1715,6 +1756,40 @@
       return unwrapProfile(rows[0]);
     } catch (err) {
       if (isMissingFunction(err)) throw profileSchemaError();
+      throw err;
+    }
+  }
+
+  async function adminListExternalManagers(code) {
+    try {
+      return await rpc('admin_list_external_managers', { p_code: String(code || '') }) || [];
+    } catch (err) {
+      if (isMissingFunction(err)) return [];
+      throw err;
+    }
+  }
+
+  async function adminSaveExternalManager(code, input) {
+    const src = input || {};
+    const name = normalizeName(src.name || '');
+    if (name.length < 2) throw new Error('Escribe el nombre del manager');
+    const puesto = src.puesto ? normalizeName(src.puesto) : null;
+    if (puesto && (puesto.length < 2 || puesto.length > 80)) {
+      throw new Error('El puesto debe tener entre 2 y 80 caracteres');
+    }
+    if (src.id) assertId(src.id);
+    try {
+      const rows = await rpc('admin_save_external_manager', {
+        p_code: String(code || ''),
+        p_id: src.id || null,
+        p_name: name,
+        p_puesto: puesto
+      });
+      return rows[0] || null;
+    } catch (err) {
+      if (isMissingFunction(err)) {
+        throw new Error('Falta el alta de managers sin perfil. Corre sql/18_managers_sin_perfil.sql en Supabase.');
+      }
       throw err;
     }
   }
@@ -1934,6 +2009,7 @@
     statutoryHolidaysMx,
     indexHolidays,
     normalizeVacations,
+    pendingPermissionForDay,
     excuseForDay,
     rangesOverlap,
     tallyAttendance,
@@ -1955,6 +2031,8 @@
     adminDeleteVacation,
     adminListManagers,
     adminSetManager,
+    adminListExternalManagers,
+    adminSaveExternalManager,
     adminSetHireDate,
     adminEmployeeBalance,
     adminEmployeeProfile,

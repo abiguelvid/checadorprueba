@@ -232,6 +232,26 @@
       <div class="status-bar" id="appStatus" role="status"></div>
     </div>
 
+    <div class="card section">
+      <h2>Managers sin perfil</h2>
+      <p class="note">Alguien que no checa y no tiene PIN. Solo nombre y, si quieres, puesto. Aparece en la columna Manager. Sus solicitudes las aprueba RH en su nombre.</p>
+      <form id="extForm">
+        <div class="add-grid">
+          <div>
+            <label for="extName">Nombre</label>
+            <input id="extName" type="text" maxlength="120" autocomplete="off" required />
+          </div>
+          <div>
+            <label for="extPuesto">Puesto (opcional)</label>
+            <input id="extPuesto" type="text" maxlength="80" autocomplete="off" />
+          </div>
+          <button class="btn" id="btnExt" type="submit">Agregar</button>
+        </div>
+      </form>
+      <div class="status-bar" id="extStatus" role="status"></div>
+      <div id="extList"></div>
+    </div>
+
     <div class="toolbar">
       <div class="search">
         <label for="filter">Buscar</label>
@@ -362,7 +382,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=c9ced0da3f3b"></script>
+<script src="checador.js?v=3361325f5cf3"></script>
 <script>
   const $ = id => document.getElementById(id);
   let accessCode = '';
@@ -377,6 +397,8 @@
   let hireDateOf = {};
   let statusOf = {};
   let areaOf = {};
+  let externalManagers = [];
+  let externoOf = {};
   let profileId = null;
 
   function setStatus(el, msg, type) {
@@ -560,11 +582,11 @@
       if (row.source === 'rh_directa') state.textContent += ' · carga directa';
       const actions = document.createElement('td');
       actions.className = 'row-actions';
-      if (row.status === 'pending_hr') {
+      if (row.status === 'pending_hr' || (row.status === 'pending_manager' && externoOf[row.employee_id])) {
         const ok = document.createElement('button');
         ok.type = 'button';
         ok.className = 'btn btn-outline photo-btn';
-        ok.textContent = 'Aprobar';
+        ok.textContent = externoOf[row.employee_id] && row.status === 'pending_manager' ? 'Aprobar por RH' : 'Aprobar';
         ok.addEventListener('click', () => decideVacation(row, 'approved'));
         actions.appendChild(ok);
       }
@@ -631,16 +653,20 @@
       holidays = await Checador.adminListHolidays(accessCode) || [];
       vacations = await Checador.adminListVacations(accessCode) || [];
       const mgrRows = await Checador.adminListManagers(accessCode) || [];
+      externalManagers = await Checador.adminListExternalManagers(accessCode) || [];
       managerOf = {};
       hireDateOf = {};
       statusOf = {};
       areaOf = {};
+      externoOf = {};
       mgrRows.forEach(row => {
-        managerOf[row.id] = row.manager_id || '';
+        managerOf[row.id] = row.manager_externo_id || row.manager_id || '';
+        externoOf[row.id] = row.manager_externo_id || '';
         hireDateOf[row.id] = row.fecha_ingreso ? String(row.fecha_ingreso).slice(0, 10) : '';
         statusOf[row.id] = row.estatus || '';
         areaOf[row.id] = row.area || '';
       });
+      renderExternalManagers();
       render();
       diasReady = true;
       $('diasSchema').hidden = true;
@@ -720,7 +746,7 @@
       await Checador.adminSetManager(accessCode, row.id, sel.value || null);
       managerOf[row.id] = sel.value || '';
       const label = sel.value
-        ? (employees.find(item => item.id === sel.value) || {}).name || 'el manager'
+        ? ((employees.find(item => item.id === sel.value) || externalManagers.find(item => item.id === sel.value) || {}).name || 'el manager')
         : 'nadie';
       setStatus($('appStatus'), 'Manager de ' + (row.name || 'la persona') + ': ' + label + '.', 'ok');
     } catch (err) {
@@ -736,6 +762,9 @@
       const typed = window.prompt('Motivo del rechazo para ' + who + ' (opcional). Cancelar no rechaza la solicitud.');
       if (typed === null) return;
       reason = typed;
+    } else if (externoOf[row.employee_id] && row.status === 'pending_manager') {
+      const managerName = (externalManagers.find(item => item.id === externoOf[row.employee_id]) || {}).name || 'ese manager';
+      if (!window.confirm('¿Aprobar en nombre de ' + managerName + ' y dar también el visto bueno de RH? Queda en un solo paso, con las dos horas registradas.')) return;
     } else if (!window.confirm('¿Aprobar las vacaciones de ' + who + '? Desde ese momento cuentan en el tablero.')) {
       return;
     }
@@ -1046,16 +1075,7 @@
       none.value = '';
       none.textContent = 'Sin manager';
       sel.appendChild(none);
-      employees
-        .slice()
-        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
-        .forEach(other => {
-          if (other.id === row.id) return;
-          const opt = document.createElement('option');
-          opt.value = other.id;
-          opt.textContent = other.name;
-          sel.appendChild(opt);
-        });
+      appendManagerChoices(sel, row.id);
       sel.value = managerOf[row.id] || '';
       sel.addEventListener('change', () => saveManager(row, sel));
       mgr.appendChild(sel);
@@ -1269,17 +1289,48 @@
     none.value = '';
     none.textContent = 'Sin manager';
     sel.appendChild(none);
+    appendManagerChoices(sel, profileId);
+    sel.value = selectedId && [...sel.options].some(opt => opt.value === selectedId) ? selectedId : '';
+  }
+
+  function appendManagerChoices(sel, skipId) {
     employees
       .slice()
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
       .forEach(other => {
-        if (other.id === profileId) return;
+        if (other.id === skipId) return;
         const opt = document.createElement('option');
         opt.value = other.id;
         opt.textContent = other.name;
         sel.appendChild(opt);
       });
-    sel.value = selectedId && [...sel.options].some(opt => opt.value === selectedId) ? selectedId : '';
+    externalManagers
+      .slice()
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
+      .forEach(other => {
+        const opt = document.createElement('option');
+        opt.value = other.id;
+        opt.textContent = other.name + ' · sin perfil' + (other.puesto ? ' · ' + other.puesto : '');
+        sel.appendChild(opt);
+      });
+  }
+
+  function renderExternalManagers() {
+    const box = $('extList');
+    if (!box) return;
+    box.replaceChildren();
+    if (!externalManagers.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Todavía no hay managers sin perfil.';
+      box.appendChild(p);
+      return;
+    }
+    externalManagers.forEach(row => {
+      const p = document.createElement('p');
+      p.textContent = row.name + (row.puesto ? ' · ' + row.puesto : '');
+      box.appendChild(p);
+    });
   }
 
   function syncBajaField() {
@@ -1509,13 +1560,26 @@
       if (statusOf[row.id] === 'baja') return;
       const punches = (byPerson[row.id] || []).slice().sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
       const last = punches[punches.length - 1];
-      const approved = (vacations || []).find(item => item.employee_id === row.id && item.status === 'approved' && String(item.start_date).slice(0, 10) <= today && String(item.end_date).slice(0, 10) >= today);
-      if (approved && !(last && last.action === 'checkin')) {
-        groups.away.push(personRow(row, { cls: approved.request_type === 'personal' ? 'per' : 'vac', text: approved.request_type === 'personal' ? 'Día personal' : 'Vacaciones' }, ''));
+      const checkedIn = punches.some(item => item.action === 'checkin');
+      const covering = (vacations || []).filter(item => item.employee_id === row.id
+        && String(item.start_date).slice(0, 10) <= today
+        && String(item.end_date).slice(0, 10) >= today);
+      const approved = covering.find(item => item.status === 'approved');
+      const pending = covering.find(item => item.status === 'pending_manager' || item.status === 'pending_hr');
+      if (approved && !checkedIn) {
+        const personal = approved.request_type === 'personal';
+        groups.away.push(personRow(row, {
+          cls: personal ? 'per' : 'vac',
+          text: personal ? 'Día personal' : 'De vacaciones'
+        }, ''));
         return;
       }
       if (!last) {
-        if (!weekend && !holiday) groups.miss.push(personRow(row, { cls: 'bad', text: 'Sin entrada' }, ''));
+        if (!weekend && !holiday) {
+          groups.miss.push(personRow(row, pending
+            ? { cls: 'warn', text: 'Permiso pendiente' }
+            : { cls: 'bad', text: 'Sin entrada' }, ''));
+        }
         return;
       }
       const hour = Checador.formatCdmx(last.timestamp);
@@ -1594,6 +1658,28 @@
   }
   $('soonReportes').addEventListener('click', soon);
   $('soonConfig').addEventListener('click', soon);
+  if ($('extForm')) {
+    $('extForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      $('btnExt').disabled = true;
+      setStatus($('extStatus'), 'Guardando…');
+      try {
+        await Checador.adminSaveExternalManager(accessCode, {
+          name: $('extName').value,
+          puesto: $('extPuesto').value
+        });
+        $('extName').value = '';
+        $('extPuesto').value = '';
+        await loadDias();
+        setStatus($('extStatus'), 'Manager sin perfil agregado. Ya se puede elegir en la columna Manager.', 'ok');
+      } catch (err) {
+        setStatus($('extStatus'), err.message, 'error');
+      } finally {
+        $('btnExt').disabled = false;
+      }
+    });
+  }
+
   $('themeBtn').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark'
       || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);

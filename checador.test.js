@@ -862,6 +862,32 @@ test('los festivos de la LFT y las vacaciones no cuentan como falta', () => {
   ]);
   assert.equal(Checador.excuseForDay('2026-11-16', holidays, vacations).kind, 'festivo');
   assert.equal(Checador.excuseForDay('2026-11-18', holidays, vacations).kind, 'vacaciones');
+  assert.equal(Checador.excuseForDay('2026-11-20', holidays, [
+    { start_date: '2026-11-20', end_date: '2026-11-20', request_type: 'personal', status: 'approved' }
+  ]).label, 'Día personal');
+  assert.equal(Checador.excuseForDay('2026-11-21', holidays, [
+    { start_date: '2026-11-21', end_date: '2026-11-21', request_type: 'personal', status: 'pending_hr' }
+  ]), null);
+  assert.equal(Checador.pendingPermissionForDay('2026-11-21', [
+    { start_date: '2026-11-21', end_date: '2026-11-21', status: 'pending_manager' }
+  ]).label, 'Permiso pendiente');
+  const pendingTally = Checador.tallyAttendance({
+    fromYmd: '2026-11-20',
+    toYmd: '2026-11-20',
+    todayYmd: '2026-11-20',
+    holidaysByDate: {},
+    vacations: [{ start_date: '2026-11-20', end_date: '2026-11-20', request_type: 'personal', status: 'pending_hr' }],
+    checkinYmds: []
+  });
+  assert.equal(pendingTally.absences, 1);
+  assert.equal(Checador.tallyAttendance({
+    fromYmd: '2026-11-20',
+    toYmd: '2026-11-20',
+    todayYmd: '2026-11-20',
+    holidaysByDate: {},
+    vacations: [{ start_date: '2026-11-20', end_date: '2026-11-20', request_type: 'personal', status: 'approved' }],
+    checkinYmds: []
+  }).absences, 0);
   assert.equal(Checador.excuseForDay('2026-11-16', holidays, [
     { start_date: '2026-11-16', end_date: '2026-11-16' }
   ]).kind, 'festivo');
