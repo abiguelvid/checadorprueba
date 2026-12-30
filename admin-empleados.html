@@ -190,7 +190,7 @@
           <button class="btn" id="btnAdd" type="submit">Agregar</button>
         </div>
       </form>
-      <div class="note">El PIN aleatorio no repite los que ya están en la lista. Si la base lo rechaza, elige otro.</div>
+      <div class="note">El PIN se muestra una sola vez al crear o al cambiarlo. La lista ya no enseña los PIN existentes. Si la base lo rechaza, genera otro.</div>
       <div class="status-bar" id="appStatus" role="status"></div>
     </div>
 
@@ -210,7 +210,6 @@
       <thead>
         <tr>
           <th>Nombre</th>
-          <th>PIN</th>
           <th>Alta</th>
           <th>Ingreso</th>
           <th>Manager</th>
@@ -477,7 +476,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=fc2c3ec54ba6"></script>
+<script src="checador.js?v=b1ac7661ed51"></script>
 <script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
@@ -1544,9 +1543,6 @@
         badge.textContent = 'Baja';
         name.appendChild(badge);
       }
-      const pin = document.createElement('td');
-      pin.className = 'pin';
-      pin.textContent = Checador.padPin(row.pin) || '—';
       const alta = document.createElement('td');
       alta.textContent = fmtAlta(row.created_at);
       const ingreso = document.createElement('td');
@@ -1593,13 +1589,18 @@
       hist.className = 'btn btn-outline photo-btn';
       hist.textContent = 'Historial';
       hist.addEventListener('click', () => showHistory('kiosk_employees', row.id, row.name || 'Empleado'));
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'btn btn-outline photo-btn';
+      pinBtn.textContent = 'Nuevo PIN';
+      pinBtn.addEventListener('click', () => assignPin(row));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-danger';
       btn.textContent = 'Borrar';
       btn.addEventListener('click', () => removeEmployee(row));
-      actions.append(ficha, hist, btn);
-      tr.append(name, pin, alta, ingreso, mgr, actions);
+      actions.append(ficha, hist, pinBtn, btn);
+      tr.append(name, alta, ingreso, mgr, actions);
       body.appendChild(tr);
     });
   }
@@ -1653,9 +1654,20 @@
     if (ev.key === 'Enter') enter($('accessCode').value);
   });
 
+  async function assignPin(row) {
+    const pin = Checador.generateUniquePin([]);
+    if (!window.confirm('Se asignará un PIN nuevo a ' + row.name + '. El anterior deja de servir. El PIN nuevo se muestra una sola vez.')) return;
+    try {
+      const saved = await Checador.adminSetPin(accessCode, row.id, pin);
+      setStatus($('appStatus'), 'PIN nuevo de ' + row.name + ': ' + Checador.padPin(saved || pin) + '. Anótalo ahora; la lista no lo vuelve a mostrar.', 'ok');
+    } catch (err) {
+      setStatus($('appStatus'), err.message, 'error');
+    }
+  }
+
   $('btnPin').addEventListener('click', () => {
     try {
-      const pin = Checador.generateUniquePin(employees.map(row => row.pin));
+      const pin = Checador.generateUniquePin([]);
       $('empPin').value = pin;
       $('empPin').focus();
       setStatus($('appStatus'), 'PIN generado: ' + pin + '. Revísalo antes de agregar.', 'ok');

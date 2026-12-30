@@ -71,6 +71,9 @@ function jsonResponse(status, body) {
 function optionalSchemaMiss(url) {
   const text = String(url);
   if (text.includes('/rpc/kiosk_pin_blocked')) return jsonResponse(200, false);
+  if (text.includes('/rpc/kiosk_list_directory') || text.includes('/rpc/kiosk_office_site_read') || text.includes('/rpc/admin_list_attendance') || text.includes('/rpc/kiosk_fetch_attendance')) {
+    return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function' });
+  }
   if (text.includes('kiosk_office_site')) {
     return jsonResponse(404, { code: 'PGRST205', message: "Could not find the table 'public.kiosk_office_site' in the schema cache" });
   }
@@ -116,9 +119,9 @@ test('los 19 nombres normalizados coinciden en SQL y README', () => {
       assert.equal(text.includes(pin), false, file + ' publica un PIN del seed');
     });
   });
-  assert.equal(Checador.ADMIN_ACCESS_CODE_FALLBACK, 'nfg-rh');
-  assert.match(read('sql/03_seguridad_pin_y_admin.sql'), /'nfg-rh'/);
-  assert.match(read('checador.js'), /ADMIN_ACCESS_CODE_FALLBACK = 'nfg-rh'/);
+  assert.equal(read('checador.js').includes('ADMIN_ACCESS_CODE_FALLBACK'), false);
+  assert.equal(read('sql/22_cierre_aditivo.sql').includes('nfg-rh'), false);
+  assert.match(read('sql/23_cierre_acceso.sql'), /Falta fijar el código nuevo/);
 });
 
 test('el PIN aleatorio no choca y conserva 4 dígitos', () => {
@@ -314,48 +317,24 @@ test('el directorio público no pide la columna pin', async () => {
     return jsonResponse(200, []);
   };
   await Checador.listDirectory();
-  assert.match(seen, /select=id,name/);
+  assert.match(seen, /kiosk_list_directory/);
   assert.equal(seen.includes('pin'), false);
 });
 
-test('antes de la migración el código distinto de nfg-rh no lista empleados', async () => {
+test('si falta la función de lista, la admin no abre la tabla directo', async () => {
   Checador.resetClientState();
   global.fetch = async () => jsonResponse(404, {
     code: 'PGRST202',
     message: 'Could not find the function public.admin_list_employees'
   });
-  await assert.rejects(() => Checador.adminList('otra-cosa'), /Código de acceso incorrecto/);
+  const rows = await Checador.adminList('otra-cosa').catch(err => err);
+  assert.equal(rows instanceof Error, true);
 });
 
-test('antes de la migración nfg-rh lista, agrega y borra directo', async () => {
-  Checador.resetClientState();
-  const calls = [];
-  global.fetch = async (url, options) => {
-    const extraFirst = optionalSchemaMiss(url);
-    if (extraFirst) return extraFirst;
-    calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
-    if (url.includes('/rpc/')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.admin_list_employees' });
-    }
-    if (options.method === 'POST') {
-      return jsonResponse(201, [{ id: '33333333-3333-3333-3333-333333333333', name: 'NUEVA PERSONA', pin: '4444' }]);
-    }
-    if (options.method === 'DELETE') {
-      return jsonResponse(200, [{ id: '33333333-3333-3333-3333-333333333333' }]);
-    }
-    if (url.includes('kiosk_attendance?select=id&')) return jsonResponse(200, []);
-    return jsonResponse(200, [{ id: '33333333-3333-3333-3333-333333333333', name: 'Erick Torres', pin: '5293' }]);
-  };
-
-  const listed = await Checador.adminList('nfg-rh');
-  assert.equal(listed[0].name, 'Erick Torres');
-  await assert.rejects(() => Checador.adminAdd('nfg-rh', 'Erick Torres', '7777'), /Ya existe/);
-  await assert.rejects(() => Checador.adminAdd('nfg-rh', 'Otra Persona', '5293'), /PIN ya está asignado/);
-  const created = await Checador.adminAdd('nfg-rh', 'NUEVA  PERSONA', '4444');
-  assert.equal(created.pin, '4444');
-  assert.equal(calls.some(call => call.body && call.body.name === 'NUEVA PERSONA'), true);
-  await Checador.adminDelete('nfg-rh', '33333333-3333-3333-3333-333333333333');
-  assert.equal(calls.some(call => call.method === 'DELETE'), true);
+test('la lista de empleados ya no pide el PIN', async () => {
+  assert.equal(read('admin-empleados.html').includes('padPin(row.pin)'), false);
+  assert.match(read('admin-empleados.html'), /una sola vez/);
+  assert.match(read('external-check-in-dashboard.html'), /admin-empleados\.html/);
 });
 
 test('con las funciones, la admin manda el código y no lee pin directo', async () => {
@@ -479,6 +458,7 @@ test('quitar colaborador no borra la ficha si ya hay asistencia', async () => {
 });
 
 test('el día de CDMX y el listado de registros piden la ubicación', async () => {
+  Checador.resetClientState();
   const bounds = Checador.cdmxDayBounds('2026-11-03');
   assert.equal(bounds.from, '2026-11-03T06:00:00.000Z');
   assert.equal(bounds.to, '2026-11-04T05:59:59.999Z');
