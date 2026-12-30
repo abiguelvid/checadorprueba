@@ -115,6 +115,27 @@ label, .ctrl-label {
 .profile-grid { grid-template-columns: 1fr 1fr; }
 .add-grid { grid-template-columns: 1.4fr 0.8fr auto auto; }
 .filters { grid-template-columns: 1.2fr 0.8fr 0.9fr auto; }
+.hist-filters, .nom-filters { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.hist-list { display: none; gap: 12px; }
+.hist-card {
+  border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--bg);
+}
+.hist-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
+.hist-card .facts { grid-template-columns: 90px 1fr; margin: 8px 0; }
+.nom-sheet { margin-top: 18px; }
+.nom-sheet h3 { margin: 0; font-size: 20px; }
+.nom-razon { margin: 4px 0 10px; font-weight: 700; }
+.nom-table { min-width: 1100px; font-size: 12px; }
+.nom-table th, .nom-table td { padding: 7px 6px; white-space: nowrap; }
+.nom-table thead tr:first-child th { background: var(--cobalt); color: #fff; text-align: center; }
+.code { text-align: center; font-weight: 800; }
+.code-A { background: #c6efce; color: #17663a; }
+.code-D { background: #e6e8f1; color: #4a4f6a; }
+.code-V { background: #bdd7ee; color: #1b4f8a; }
+.code-F { background: #ffc7ce; color: #9c1b1b; }
+.code-FJ { background: #ffe699; color: #7a5200; }
+.code-FE { background: #e2d5f1; color: #5b2d86; }
+.code-I { background: #f8cbad; color: #8a3a12; }
 .form-holiday { grid-template-columns: 0.7fr 1.3fr auto auto; }
 .form-vacation { grid-template-columns: 1.1fr 0.8fr 0.7fr 0.7fr 1fr auto; }
 .profile-grid .span-2, .add-grid .span-2 { grid-column: 1 / -1; }
@@ -220,7 +241,10 @@ dl.facts dd { margin: 0; font-weight: 700; }
   .nav { display: flex; width: 100%; justify-content: space-around; }
   .nav button { flex-direction: column; font-size: 11px; padding: 6px; }
   main.panel { padding-bottom: 96px; }
-  .profile-grid, .form-holiday, .form-vacation, .filters, .add-grid { grid-template-columns: 1fr; }
+  .profile-grid, .form-holiday, .form-vacation, .filters, .add-grid, .hist-filters, .nom-filters { grid-template-columns: 1fr; }
+  .hist-table-wrap { display: none; }
+  .hist-list { display: grid; }
+  .nav button { font-size: 10px; }
   .id { grid-template-columns: auto 1fr; }
   .stat { text-align: left; grid-column: 1 / -1; }
   .clock { font-size: 42px; }

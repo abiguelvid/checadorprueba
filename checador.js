@@ -23,17 +23,39 @@
   const AVISO_FOTO_VERSION = '1';
   const AVISO_FOTO = 'La foto se toma solo para validar la asistencia, conforme al aviso de privacidad de Nanofactor. No se usa para reconocimiento facial.';
   const PHOTO_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{4}-[0-9]{2}-[0-9]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+  /* Mismos valores que sql/17_oficina_remoto.sql. Si la tabla ya existe,
+     loadOfficeSite() pisa esto con el renglón de la base. */
+  const OFFICE_SITE_DEFAULT = {
+    name: 'Oficina',
+    address: 'Caleta 520, Narvarte, CDMX',
+    lat: 19.40095,
+    lng: -99.14935,
+    radius_m: 100
+  };
+  const RAZONES_SOCIALES = [
+    'ECOHABITAD',
+    'NANOSCIENCE SYSTEM',
+    'FERLOGUER ASIMILADOS',
+    'FERLOGUER SYS',
+    'URBAN BOTANICS',
+    'NANOFACTOR GLOBAL ASIMILADOS',
+    'NANOFACTOR GLOBAL SYS'
+  ];
 
   const state = {
     adminMode: null,
     verifyMode: null,
-    registerMode: null
+    registerMode: null,
+    officeSite: null,
+    labeledAttendance: null
   };
 
   function resetClientState() {
     state.adminMode = null;
     state.verifyMode = null;
     state.registerMode = null;
+    state.officeSite = null;
+    state.labeledAttendance = null;
   }
 
   function normalizeName(name) {
@@ -101,6 +123,75 @@
 
   function sanitizeLocation(location) {
     return readCoords(location);
+  }
+
+  function officeSite() {
+    return state.officeSite || OFFICE_SITE_DEFAULT;
+  }
+
+  function haversineMeters(lat1, lng1, lat2, lng2) {
+    const aLat = asCoord(lat1);
+    const aLng = asCoord(lng1);
+    const bLat = asCoord(lat2);
+    const bLng = asCoord(lng2);
+    if (aLat == null || aLng == null || bLat == null || bLng == null) return null;
+    const toRad = Math.PI / 180;
+    const dLat = (bLat - aLat) * toRad;
+    const dLng = (bLng - aLng) * toRad;
+    const h = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+      + Math.cos(aLat * toRad) * Math.cos(bLat * toRad)
+      * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  function workplaceLabel(row, site) {
+    if (row && (row.workplace === 'Oficina' || row.workplace === 'Remoto' || row.workplace === 'Sin ubicación')) {
+      return row.workplace;
+    }
+    const coords = readCoords(row);
+    if (!coords) return 'Sin ubicación';
+    const office = site || officeSite();
+    const dist = haversineMeters(coords.lat, coords.lng, office.lat, office.lng);
+    if (dist == null) return 'Sin ubicación';
+    return dist <= Number(office.radius_m) ? 'Oficina' : 'Remoto';
+  }
+
+  function workplaceClass(label) {
+    if (label === 'Oficina') return 'ok';
+    if (label === 'Remoto') return 'vac';
+    return 'hol';
+  }
+
+  async function loadOfficeSite() {
+    if (state.officeSite) return state.officeSite;
+    try {
+      const rows = await request('kiosk_office_site?select=name,address,lat,lng,radius_m&id=eq.1&limit=1');
+      const row = rows && rows[0];
+      if (row && asCoord(row.lat) != null && asCoord(row.lng) != null && Number(row.radius_m) > 0) {
+        state.officeSite = {
+          name: row.name || OFFICE_SITE_DEFAULT.name,
+          address: row.address || OFFICE_SITE_DEFAULT.address,
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+          radius_m: Number(row.radius_m)
+        };
+        return state.officeSite;
+      }
+    } catch (_) { /* todavía no corre el SQL 17 */ }
+    state.officeSite = OFFICE_SITE_DEFAULT;
+    return state.officeSite;
+  }
+
+  function attendanceSource() {
+    return state.labeledAttendance === false ? 'kiosk_attendance' : 'kiosk_attendance_labeled';
+  }
+
+  function stampWorkplace(rows) {
+    return (rows || []).map(function (row) {
+      const copy = Object.assign({}, row);
+      copy.workplace = workplaceLabel(copy);
+      return copy;
+    });
   }
 
   function escapeAttr(value) {
@@ -405,8 +496,13 @@
     return data || null;
   }
 
-  function listDirectory() {
-    return request('kiosk_employees?select=id,name&order=name.asc');
+  async function listDirectory() {
+    try {
+      return await request('kiosk_employees_activos?select=id,name&order=name.asc') || [];
+    } catch (err) {
+      if (!isMissingRelation(err, 'kiosk_employees_activos')) throw err;
+      return await request('kiosk_employees?select=id,name&order=name.asc') || [];
+    }
   }
 
   function cdmxDayBounds(ymd) {
@@ -432,6 +528,28 @@
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23'
+    }).format(date);
+  }
+
+  function formatCdmxTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat('es-MX', {
+      timeZone: 'America/Mexico_City',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).format(date);
+  }
+
+  function cdmxYmd(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Mexico_City',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
     }).format(date);
   }
 
@@ -532,21 +650,71 @@
       assertId(employeeId);
       filter += '&employee_id=eq.' + employeeId;
     }
-    const full = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path,photo_sha256' + filter;
-    const noHash = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path' + filter;
-    const noPhoto = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy' + filter;
+    await loadOfficeSite();
+    const source = attendanceSource();
+    const labeled = source === 'kiosk_attendance_labeled' ? ',workplace' : '';
+    const full = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path,photo_sha256' + labeled + filter;
+    const noHash = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path' + labeled + filter;
+    const noPhoto = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy' + labeled + filter;
     const plain = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp' + filter;
     try {
-      return await request(full) || [];
+      const rows = await request(full) || [];
+      state.labeledAttendance = source === 'kiosk_attendance_labeled';
+      return stampWorkplace(rows);
     } catch (err) {
+      if (source === 'kiosk_attendance_labeled' && (isMissingRelation(err, 'kiosk_attendance_labeled') || isMissingNamedColumn(err, 'workplace'))) {
+        state.labeledAttendance = false;
+        return listRecords(employeeId, ymd);
+      }
       if (isMissingPhotoHashColumn(err)) {
         try {
-          return await request(noHash) || [];
+          return stampWorkplace(await request(noHash) || []);
         } catch (err2) {
-          return await listRecordsFallback(err2, noPhoto, plain);
+          return stampWorkplace(await listRecordsFallback(err2, noPhoto, plain));
         }
       }
-      return await listRecordsFallback(err, noPhoto, plain);
+      return stampWorkplace(await listRecordsFallback(err, noPhoto, plain));
+    }
+  }
+
+  async function listRecordsRange(employeeId, fromYmd, toYmd) {
+    const from = assertYmdInRange(fromYmd, 'Fecha inválida');
+    const to = assertYmdInRange(toYmd, 'Fecha inválida');
+    if (from > to) throw new Error('La fecha de inicio no puede ser posterior a la de fin');
+    if (daysInclusive(from, to) > 62) throw new Error('El historial admite hasta 62 días. Acorta el rango.');
+    const start = cdmxDayBounds(from);
+    const end = cdmxDayBounds(to);
+    let filter = '&timestamp=gte.' + encodeURIComponent(start.from)
+      + '&timestamp=lte.' + encodeURIComponent(end.to)
+      + '&order=timestamp.asc&limit=5000';
+    if (employeeId) {
+      assertId(employeeId);
+      filter += '&employee_id=eq.' + employeeId;
+    }
+    await loadOfficeSite();
+    const source = attendanceSource();
+    const labeled = source === 'kiosk_attendance_labeled' ? ',workplace' : '';
+    const full = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path,photo_sha256' + labeled + filter;
+    const noHash = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy,photo_path' + labeled + filter;
+    const noPhoto = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy' + labeled + filter;
+    const plain = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp' + filter;
+    try {
+      const rows = await request(full) || [];
+      state.labeledAttendance = source === 'kiosk_attendance_labeled';
+      return stampWorkplace(rows);
+    } catch (err) {
+      if (source === 'kiosk_attendance_labeled' && (isMissingRelation(err, 'kiosk_attendance_labeled') || isMissingNamedColumn(err, 'workplace'))) {
+        state.labeledAttendance = false;
+        return listRecordsRange(employeeId, fromYmd, toYmd);
+      }
+      if (isMissingPhotoHashColumn(err)) {
+        try {
+          return stampWorkplace(await request(noHash) || []);
+        } catch (err2) {
+          return stampWorkplace(await listRecordsFallback(err2, noPhoto, plain));
+        }
+      }
+      return stampWorkplace(await listRecordsFallback(err, noPhoto, plain));
     }
   }
 
@@ -569,13 +737,21 @@
       + '&timestamp=gte.' + encodeURIComponent(dateFrom)
       + '&timestamp=lte.' + encodeURIComponent(dateTo)
       + '&order=timestamp.asc';
+    await loadOfficeSite();
+    const source = attendanceSource();
+    const labeled = source === 'kiosk_attendance_labeled' ? ',workplace' : '';
     try {
-      const rows = await request('kiosk_attendance?select=action,timestamp,lat,lng,accuracy&' + filter);
-      return rows || [];
+      const rows = await request(source + '?select=action,timestamp,lat,lng,accuracy' + labeled + '&' + filter);
+      state.labeledAttendance = source === 'kiosk_attendance_labeled';
+      return stampWorkplace(rows || []);
     } catch (err) {
+      if (source === 'kiosk_attendance_labeled' && (isMissingRelation(err, 'kiosk_attendance_labeled') || isMissingNamedColumn(err, 'workplace'))) {
+        state.labeledAttendance = false;
+        return fetchAttendance(empId, dateFrom, dateTo);
+      }
       if (!isMissingLocationColumn(err)) throw err;
       const rows = await request('kiosk_attendance?select=action,timestamp&' + filter);
-      return rows || [];
+      return stampWorkplace(rows || []);
     }
   }
 
@@ -589,6 +765,7 @@
         state.verifyMode = 'rpc';
         const found = rows[0] || null;
         if (!found) return null;
+        await assertPinActive(clean);
         let presence = found.is_checked_in ? 'in' : 'out';
         try {
           const last = await latestPunch(found.id);
@@ -617,6 +794,7 @@
     }
     const emp = rows && rows[0];
     if (!emp) return null;
+    await assertPinActive(clean);
 
     let isCheckedIn = false;
     let presence = 'out';
@@ -1508,6 +1686,183 @@
     return err.code === 'DIAS_SCHEMA' || /10_festivos_y_vacaciones/.test(String(err.message || ''));
   }
 
+  function payrollSchemaError() {
+    const err = new Error('Falta la razón social. Corre sql/18_razon_social.sql en Supabase.');
+    err.code = 'PAYROLL_SCHEMA';
+    return err;
+  }
+
+  function isPayrollSchemaError(err) {
+    if (!err) return false;
+    return err.code === 'PAYROLL_SCHEMA' || /18_razon_social/.test(String(err.message || ''));
+  }
+
+  async function adminListPayrollPeople(code) {
+    try {
+      return await rpc('admin_list_payroll_people', { p_code: String(code || '') }) || [];
+    } catch (err) {
+      if (isMissingFunction(err)) throw payrollSchemaError();
+      throw err;
+    }
+  }
+
+  async function adminSetRazonSocial(code, employeeId, razon) {
+    assertId(employeeId);
+    const clean = String(razon || '').trim();
+    if (clean && RAZONES_SOCIALES.indexOf(clean) === -1) {
+      throw new Error('Esa razón social no está en la lista');
+    }
+    try {
+      return await rpc('admin_set_razon_social', {
+        p_code: String(code || ''),
+        p_employee_id: employeeId,
+        p_razon_social: clean || null
+      });
+    } catch (err) {
+      if (isMissingFunction(err)) throw payrollSchemaError();
+      throw err;
+    }
+  }
+
+  function isOperationalArea(area) {
+    const text = String(area || '').trim().toLocaleLowerCase('es');
+    return text === 'operaciones' || text === 'producción' || text === 'produccion';
+  }
+
+  function parseTimeToMinutes(value) {
+    const text = String(value || '');
+    const match = text.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]);
+  }
+
+  function punchMinutesCdmx(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return null;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Mexico_City',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(date);
+    const hour = Number((parts.find(function (p) { return p.type === 'hour'; }) || {}).value);
+    const minute = Number((parts.find(function (p) { return p.type === 'minute'; }) || {}).value);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+    return hour * 60 + minute;
+  }
+
+  function approvedOnDay(vacations, employeeId, ymd) {
+    return (vacations || []).find(function (row) {
+      return row && row.employee_id === employeeId
+        && (row.status == null || row.status === 'approved')
+        && String(row.start_date).slice(0, 10) <= ymd
+        && String(row.end_date).slice(0, 10) >= ymd;
+    }) || null;
+  }
+
+  function holidayOnDay(holidays, ymd) {
+    return (holidays || []).find(function (row) {
+      return String(row.holiday_date || row.day || '').slice(0, 10) === ymd;
+    }) || null;
+  }
+
+  function buildDayHistory(opts) {
+    const src = opts || {};
+    const people = src.people || [];
+    const punches = src.punches || [];
+    const holidays = src.holidays || [];
+    const vacations = src.vacations || [];
+    const from = String(src.fromYmd || '').slice(0, 10);
+    const to = String(src.toYmd || '').slice(0, 10);
+    const today = String(src.todayYmd || todayCdmx()).slice(0, 10);
+    const workplaceFilter = src.workplace || '';
+    const employeeFilter = src.employeeId || '';
+    const rows = [];
+    if (!isYmd(from) || !isYmd(to) || from > to) return rows;
+
+    const byPersonDay = {};
+    punches.forEach(function (punch) {
+      if (!punch || !punch.employee_id) return;
+      const ymd = cdmxYmd(punch.timestamp);
+      if (!ymd) return;
+      const key = punch.employee_id + '|' + ymd;
+      (byPersonDay[key] || (byPersonDay[key] = [])).push(punch);
+    });
+
+    people.forEach(function (person) {
+      if (!person || !person.id) return;
+      if (employeeFilter && person.id !== employeeFilter) return;
+      eachYmd(from, to, function (ymd) {
+        if (person.fecha_ingreso && ymd < String(person.fecha_ingreso).slice(0, 10)) return;
+        const dayPunches = (byPersonDay[person.id + '|' + ymd] || []).slice()
+          .sort(function (a, b) { return String(a.timestamp).localeCompare(String(b.timestamp)); });
+        if (person.fecha_baja && ymd > String(person.fecha_baja).slice(0, 10) && !dayPunches.length) return;
+        const labels = dayPunches.map(function (p) { return workplaceLabel(p); });
+        if (workplaceFilter && labels.indexOf(workplaceFilter) === -1) return;
+
+        const checkin = dayPunches.find(function (p) { return p.action === 'checkin'; }) || null;
+        const checkout = dayPunches.slice().reverse().find(function (p) { return p.action === 'checkout'; }) || null;
+        const lunchOut = dayPunches.find(function (p) { return p.action === 'lunch_out'; }) || null;
+        const lunchIn = dayPunches.slice().reverse().find(function (p) { return p.action === 'lunch_in'; }) || null;
+        const summary = summarizeDay(dayPunches);
+        const holiday = holidayOnDay(holidays, ymd);
+        const vacation = approvedOnDay(vacations, person.id, ymd);
+        const dow = weekdayIndex(ymd);
+        const weekend = dow === 0 || dow === 6;
+        let status = 'Sin registro';
+        let statusKind = 'miss';
+        if (holiday) {
+          status = 'Festivo: ' + (holiday.name || holiday.label || 'Festivo');
+          statusKind = 'hol';
+        } else if (vacation) {
+          status = vacation.request_type === 'personal' ? 'Día personal' : 'Vacaciones';
+          statusKind = vacation.request_type === 'personal' ? 'per' : 'vac';
+        } else if (weekend) {
+          status = checkin ? 'Descanso con checada' : 'Descanso';
+          statusKind = 'hol';
+        } else if (checkin) {
+          status = 'Asistencia';
+          statusKind = 'ok';
+          const scheduled = parseTimeToMinutes(person.hora_entrada);
+          const arrived = punchMinutesCdmx(checkin.timestamp);
+          if (isOperationalArea(person.area) && scheduled != null && arrived != null && arrived > scheduled) {
+            status = 'Retardo';
+            statusKind = 'warn';
+          }
+        } else if (ymd > today) {
+          status = 'Pendiente';
+          statusKind = 'hol';
+        } else if (ymd === today) {
+          status = 'Sin entrada';
+          statusKind = 'warn';
+        } else {
+          status = 'Falta';
+          statusKind = 'bad';
+        }
+
+        rows.push({
+          employee_id: person.id,
+          employee_name: person.name,
+          ymd: ymd,
+          weekday: dow,
+          checkin: checkin,
+          lunch_out: lunchOut,
+          lunch_in: lunchIn,
+          checkout: checkout,
+          punches: dayPunches,
+          hours: summary.siteLabel,
+          lunch: summary.meals ? summary.lunchLabel : null,
+          workplace_in: checkin ? workplaceLabel(checkin) : null,
+          workplace_out: checkout ? workplaceLabel(checkout) : null,
+          workplaces: labels,
+          status: status,
+          statusKind: statusKind
+        });
+      });
+    });
+    return rows;
+  }
+
   function isMissingRelation(err, name) {
     const blob = errText(err);
     const missing = err.status === 404
@@ -1773,13 +2128,104 @@
     };
   }
 
+  async function assertPinActive(pin) {
+    try {
+      const blocked = await rpc('kiosk_pin_blocked', { p_pin: String(pin || '') });
+      if (blocked === true || blocked === 'true' || (Array.isArray(blocked) && blocked[0] === true)) {
+        throw new Error('Esta persona está dada de baja. El PIN ya no entra al kiosko ni a Mi espacio.');
+      }
+    } catch (err) {
+      if (err && /dada de baja/.test(String(err.message || ''))) throw err;
+      if (isMissingFunction(err)) return;
+      throw err;
+    }
+  }
+
+  function bajaSchemaError() {
+    const err = new Error('Falta la baja sin borrar. Corre sql/19_baja_sin_borrar.sql en Supabase.');
+    err.code = 'BAJA_SCHEMA';
+    return err;
+  }
+
+  function isBajaSchemaError(err) {
+    if (!err) return false;
+    return err.code === 'BAJA_SCHEMA' || /19_baja_sin_borrar/.test(String(err.message || ''));
+  }
+
+  async function adminDarDeBaja(code, employeeId, fecha, motivo) {
+    assertId(employeeId);
+    const cleanFecha = assertYmdInRange(fecha, 'Elige la fecha de baja');
+    const cleanMotivo = String(motivo || '').trim();
+    if (cleanMotivo && (cleanMotivo.length < 2 || cleanMotivo.length > 280)) {
+      throw new Error('El motivo debe tener entre 2 y 280 caracteres');
+    }
+    try {
+      return await rpc('admin_dar_de_baja', {
+        p_code: String(code || ''),
+        p_employee_id: employeeId,
+        p_fecha_baja: cleanFecha,
+        p_motivo: cleanMotivo || null
+      });
+    } catch (err) {
+      if (isMissingFunction(err)) throw bajaSchemaError();
+      throw err;
+    }
+  }
+
+  async function adminReactivarEmpleado(code, employeeId) {
+    assertId(employeeId);
+    try {
+      return await rpc('admin_reactivar_empleado', {
+        p_code: String(code || ''),
+        p_employee_id: employeeId
+      });
+    } catch (err) {
+      if (isMissingFunction(err)) throw bajaSchemaError();
+      throw err;
+    }
+  }
+
+  async function adminEmployeeBaja(code, employeeId) {
+    assertId(employeeId);
+    try {
+      const rows = await rpc('admin_employee_baja', {
+        p_code: String(code || ''),
+        p_employee_id: employeeId
+      });
+      return rows[0] || null;
+    } catch (err) {
+      if (isMissingFunction(err)) throw bajaSchemaError();
+      throw err;
+    }
+  }
+
+  function appearsInPayrollPeriod(person, fromYmd, toYmd) {
+    if (!person) return false;
+    const ingreso = person.fecha_ingreso ? String(person.fecha_ingreso).slice(0, 10) : '';
+    if (ingreso && ingreso > toYmd) return false;
+    if (person.estatus === 'baja') {
+      const baja = person.fecha_baja ? String(person.fecha_baja).slice(0, 10) : '';
+      return !!(baja && baja >= fromYmd && baja <= toYmd);
+    }
+    return true;
+  }
+
+  function isInactiveEmployee(person) {
+    return !!(person && person.estatus === 'baja');
+  }
+
   async function vacationPortal(pin) {
     const clean = String(pin || '').trim();
     if (!isValidPin(clean)) throw new Error('Ingresa un PIN de 4 dígitos');
     try {
+      await assertPinActive(clean);
       const rows = await rpc('vacation_portal', { p_pin: clean });
       if (!rows[0]) throw new Error('PIN no encontrado');
-      return normalizePortal(rows[0]);
+      const portal = normalizePortal(rows[0]);
+      if (portal.estatus === 'baja') {
+        throw new Error('Esta persona está dada de baja. El PIN ya no entra al kiosko ni a Mi espacio.');
+      }
+      return portal;
     } catch (err) {
       if (isMissingFunction(err)) throw diasSchemaError();
       throw err;
@@ -1880,6 +2326,27 @@
     SIGNED_URL_SECONDS,
     AVISO_FOTO_VERSION,
     AVISO_FOTO,
+    OFFICE_SITE_DEFAULT,
+    RAZONES_SOCIALES,
+    officeSite,
+    haversineMeters,
+    workplaceLabel,
+    workplaceClass,
+    loadOfficeSite,
+    formatCdmxTime,
+    cdmxYmd,
+    listRecordsRange,
+    adminListPayrollPeople,
+    adminSetRazonSocial,
+    isPayrollSchemaError,
+    adminDarDeBaja,
+    adminReactivarEmpleado,
+    adminEmployeeBaja,
+    isBajaSchemaError,
+    appearsInPayrollPeriod,
+    isInactiveEmployee,
+    isOperationalArea,
+    buildDayHistory,
     resetClientState,
     normalizeName,
     isValidPin,
@@ -1930,6 +2397,7 @@
     isYmd,
     formatYmd,
     weekdayIndex,
+    eachYmd,
     daysInclusive,
     statutoryHolidaysMx,
     indexHolidays,

@@ -195,7 +195,7 @@
 
 </div>
 
-<script src="checador.js?v=c9ced0da3f3b"></script>
+<script src="checador.js?v=cb3e298f01f5"></script>
 <script>
 /* ── Estado global ── */
 const now = new Date();
@@ -303,7 +303,7 @@ async function loadData() {
       const mx  = toMx(r.timestamp);
       const key = dayKey(mx);
       const coords = Checador.readCoords(r) || {};
-      const punch = { action: r.action, t: mx.getTime(), mx, timeStr: fmtTime(mx), ymd: ymdOf(mx), ...coords };
+      const punch = { action: r.action, t: mx.getTime(), mx, timeStr: fmtTime(mx), ymd: ymdOf(mx), workplace: r.workplace, ...coords };
       if (!byDay[key]) byDay[key] = [];
       byDay[key].push(punch);
       if (r.action === 'checkin') {
@@ -527,7 +527,9 @@ function renderCalendar() {
           : '',
         `<span style="color:#aaa;font-size:10px">${durStr}</span>`,
         mapAnchor('Ubicación entrada', rec.inRec),
-        rec.outRec ? mapAnchor('Ubicación salida', rec.outRec) : ''
+        rec.inRec ? ('Lugar entrada: <b>' + Checador.workplaceLabel(rec.inRec) + '</b>') : '',
+        rec.outRec ? mapAnchor('Ubicación salida', rec.outRec) : '',
+        rec.outRec ? ('Lugar salida: <b>' + Checador.workplaceLabel(rec.outRec) + '</b>') : ''
       ].filter(Boolean);
       tip.innerHTML = lines.join('<br>');
 
@@ -599,8 +601,8 @@ function exportCSV() {
 
   const rows = [[
     'Fecha', 'Día', 'Hora entrada (MX)', 'Hora salida (MX)', 'Tiempo en sitio', 'Estado', 'Empleado',
-    'Lat entrada', 'Lng entrada', 'Precisión entrada (m)', 'Mapa entrada',
-    'Lat salida', 'Lng salida', 'Precisión salida (m)', 'Mapa salida',
+    'Lat entrada', 'Lng entrada', 'Precisión entrada (m)', 'Mapa entrada', 'Lugar entrada',
+    'Lat salida', 'Lng salida', 'Precisión salida (m)', 'Mapa salida', 'Lugar salida',
     'Salida a comer', 'Regreso de comer', 'Minutos de comida'
   ]];
 
@@ -633,11 +635,13 @@ function exportCSV() {
           rows.push([
             fechaStr, DAYS_FULL[dow], rec.inRec.timeStr, outStr, dur, estado, empName,
             ...locCells(rec.inRec),
+            rec.inRec ? Checador.workplaceLabel(rec.inRec) : '',
             ...locCells(rec.outRec),
+            rec.outRec ? Checador.workplaceLabel(rec.outRec) : '',
             mealOut, mealIn, String(Math.round(summary.lunchMs / 60000))
           ]);
         } else {
-          rows.push([fechaStr, DAYS_FULL[dow], '—', '—', '—', excuseStatus || 'Sin registro', empName, '', '', '', '', '', '', '', '', '', '', '0']);
+          rows.push([fechaStr, DAYS_FULL[dow], '—', '—', '—', excuseStatus || 'Sin registro', empName, '', '', '', '', '', '', '', '', '', '', '', '', '0']);
         }
       }
     }
