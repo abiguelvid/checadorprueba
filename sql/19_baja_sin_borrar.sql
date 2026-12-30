@@ -15,6 +15,12 @@
 --   * las vistas de activos y de recordatorio ya no la incluyen
 --   * el historial, las fotos, las vacaciones y la ficha se quedan
 --
+-- Las vistas de activos no usan security_invoker. En producción la llave
+-- anon no puede leer kiosk_employees.estatus, y una vista invoker que
+-- filtra por esa columna responde permission denied. La vista corre con
+-- los permisos de quien la crea y solo entrega id, nombre y alta.
+-- No abre estatus, PIN, motivo_baja ni el resto de columnas.
+--
 -- Reactivar (reingreso) vuelve estatus a activo y limpia fecha y motivo.
 -- El cambio queda en la bitácora porque actualiza kiosk_employees.
 --
@@ -43,7 +49,7 @@ REVOKE SELECT (motivo_baja) ON TABLE public.kiosk_employees FROM PUBLIC, anon, a
 REVOKE UPDATE (motivo_baja) ON TABLE public.kiosk_employees FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE VIEW public.kiosk_employees_activos
-WITH (security_invoker = true) AS
+WITH (security_invoker = false, security_barrier = true) AS
 SELECT id, name, created_at
 FROM public.kiosk_employees
 WHERE coalesce(estatus, 'activo') = 'activo';
@@ -52,13 +58,17 @@ COMMENT ON VIEW public.kiosk_employees_activos IS
   'Personas activas: id, nombre y alta. Sin PIN. El tablero y las listas vivas leen esto.';
 
 CREATE OR REPLACE VIEW public.kiosk_employees_recordatorio
-WITH (security_invoker = true) AS
+WITH (security_invoker = false, security_barrier = true) AS
 SELECT id, name
 FROM public.kiosk_employees
 WHERE coalesce(estatus, 'activo') = 'activo';
 
 COMMENT ON VIEW public.kiosk_employees_recordatorio IS
   'Lista para el recordatorio del checador. Solo activos. Sin PIN, correo ni motivo de baja.';
+
+-- Si una corrida anterior dejó security_invoker, CREATE OR REPLACE no siempre lo quita.
+ALTER VIEW public.kiosk_employees_activos SET (security_invoker = false, security_barrier = true);
+ALTER VIEW public.kiosk_employees_recordatorio SET (security_invoker = false, security_barrier = true);
 
 REVOKE ALL ON TABLE public.kiosk_employees_activos FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.kiosk_employees_recordatorio FROM PUBLIC, anon, authenticated;
@@ -101,24 +111,31 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-DECLARE
-  v_estatus text;
 BEGIN
   IF p_pin IS NULL OR btrim(p_pin) !~ '^[0-9]{4}$' THEN
     RETURN false;
   END IF;
-  SELECT e.estatus
-    INTO v_estatus
-  FROM public.kiosk_employees e
-  WHERE lpad(btrim(e.pin::text), 4, '0') = btrim(p_pin)
-  ORDER BY e.created_at NULLS LAST, e.name
-  LIMIT 1;
-  RETURN FOUND AND v_estatus = 'baja';
+  -- Si una persona activa tiene el mismo PIN, no se bloquea.
+  -- En producción el PIN es único; esto cubre el caso de que esa regla no aplique.
+  IF EXISTS (
+    SELECT 1
+    FROM public.kiosk_employees e
+    WHERE lpad(btrim(e.pin::text), 4, '0') = btrim(p_pin)
+      AND coalesce(e.estatus, 'activo') = 'activo'
+  ) THEN
+    RETURN false;
+  END IF;
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.kiosk_employees e
+    WHERE lpad(btrim(e.pin::text), 4, '0') = btrim(p_pin)
+      AND e.estatus = 'baja'
+  );
 END;
 $$;
 
 COMMENT ON FUNCTION public.kiosk_pin_blocked(text) IS
-  'True si ese PIN pertenece a una persona dada de baja. No devuelve el nombre.';
+  'True solo si ese PIN es de una persona dada de baja y ninguna persona activa lo tiene. No devuelve el nombre.';
 
 REVOKE ALL ON FUNCTION public.kiosk_pin_blocked(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.kiosk_pin_blocked(text) TO anon, authenticated;
@@ -150,6 +167,176 @@ CREATE TRIGGER kiosk_attendance_reject_baja
   BEFORE INSERT ON public.kiosk_attendance
   FOR EACH ROW
   EXECUTE FUNCTION kiosk_internal.reject_punch_if_baja();
+
+-- Misma función de producción. Solo cambia la búsqueda del PIN:
+-- si hay una persona activa con ese PIN, la checada es de ella.
+CREATE OR REPLACE FUNCTION public.register_attendance(p_pin text, p_action text, p_lat double precision DEFAULT NULL::double precision, p_lng double precision DEFAULT NULL::double precision, p_accuracy double precision DEFAULT NULL::double precision, p_photo_path text DEFAULT NULL::text, p_photo_sha256 text DEFAULT NULL::text)
+ RETURNS TABLE(employee_id uuid, employee_name text, action text, marked_at timestamp with time zone, saved_location boolean)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_id uuid;
+  v_name text;
+  v_action text;
+  v_lat double precision;
+  v_lng double precision;
+  v_acc double precision;
+  v_has_loc boolean;
+  v_has_photo boolean;
+  v_has_sha boolean;
+  v_photo text;
+  v_sha text;
+  v_ts timestamptz;
+  v_saved boolean := false;
+  v_last_action text;
+  v_last_ts timestamptz;
+  v_day_start timestamptz;
+BEGIN
+  v_action := lower(btrim(coalesce(p_action, '')));
+  IF v_action NOT IN ('checkin', 'checkout', 'lunch_out', 'lunch_in') THEN
+    RAISE EXCEPTION 'Acción no válida';
+  END IF;
+  IF p_pin IS NULL OR p_pin !~ '^[0-9]{4}$' THEN
+    RAISE EXCEPTION 'PIN no encontrado';
+  END IF;
+
+  SELECT e.id, e.name
+    INTO v_id, v_name
+  FROM public.kiosk_employees e
+  WHERE lpad(btrim(e.pin::text), 4, '0') = p_pin
+  ORDER BY CASE WHEN coalesce(e.estatus, 'activo') = 'activo' THEN 0 ELSE 1 END,
+           e.created_at NULLS LAST, e.name
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PIN no encontrado';
+  END IF;
+
+  IF v_action IN ('checkin', 'checkout') THEN
+    v_photo := btrim(coalesce(p_photo_path, ''));
+    IF v_photo !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' THEN
+      RAISE EXCEPTION 'Falta la foto. No se registró la asistencia.';
+    END IF;
+    IF split_part(v_photo, '/', 1) IS DISTINCT FROM v_id::text THEN
+      RAISE EXCEPTION 'La foto no corresponde al empleado. No se registró la asistencia.';
+    END IF;
+    v_sha := lower(btrim(coalesce(p_photo_sha256, '')));
+    IF v_sha !~ '^[0-9a-f]{64}$' THEN
+      RAISE EXCEPTION 'Falta la huella de la foto. No se registró la asistencia.';
+    END IF;
+  ELSE
+    v_photo := NULL;
+    v_sha := NULL;
+  END IF;
+
+  SELECT a.action, a."timestamp"
+    INTO v_last_action, v_last_ts
+  FROM public.kiosk_attendance a
+  WHERE a.employee_id = v_id
+  ORDER BY a."timestamp" DESC
+  LIMIT 1;
+
+  v_day_start := date_trunc('day', now() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City';
+
+  IF v_action = 'lunch_out' THEN
+    IF v_last_action IS NULL OR v_last_action NOT IN ('checkin', 'lunch_in') THEN
+      RAISE EXCEPTION 'No hay una entrada abierta. Marca Entrada antes de salir a comer.';
+    END IF;
+  ELSIF v_action = 'lunch_in' THEN
+    IF v_last_action IS DISTINCT FROM 'lunch_out'
+       OR v_last_ts IS NULL
+       OR v_last_ts < v_day_start
+       OR v_last_ts >= v_day_start + interval '1 day' THEN
+      RAISE EXCEPTION 'No hay una salida a comer de hoy. Marca Salida a comer antes del regreso.';
+    END IF;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.kiosk_attendance a
+    WHERE a.employee_id = v_id
+      AND a.action = v_action
+      AND a."timestamp" > now() - interval '60 seconds'
+  ) THEN
+    RAISE EXCEPTION 'Esta acción ya se registró hace un momento. Espera un minuto para no duplicarla.';
+  END IF;
+
+  v_lat := NULL;
+  v_lng := NULL;
+  v_acc := NULL;
+  IF p_lat IS NOT NULL AND p_lng IS NOT NULL
+     AND p_lat BETWEEN -90 AND 90
+     AND p_lng BETWEEN -180 AND 180 THEN
+    v_lat := p_lat;
+    v_lng := p_lng;
+    v_saved := true;
+    IF p_accuracy IS NOT NULL AND p_accuracy >= 0 AND p_accuracy < 1000000 THEN
+      v_acc := p_accuracy;
+    END IF;
+  END IF;
+
+  SELECT
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'kiosk_attendance' AND column_name = 'lat'
+    )
+    AND EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'kiosk_attendance' AND column_name = 'lng'
+    )
+    AND EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'kiosk_attendance' AND column_name = 'accuracy'
+    )
+  INTO v_has_loc;
+
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'kiosk_attendance' AND column_name = 'photo_path'
+  ) INTO v_has_photo;
+
+  IF NOT v_has_photo THEN
+    RAISE EXCEPTION 'Falta la columna photo_path. Corre sql/04_foto_kiosk_attendance.sql. No se registró la asistencia.';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'kiosk_attendance' AND column_name = 'photo_sha256'
+  ) INTO v_has_sha;
+
+  IF NOT v_has_sha THEN
+    RAISE EXCEPTION 'Falta la columna photo_sha256. Corre sql/06_bitacora_auditoria.sql. No se registró la asistencia.';
+  END IF;
+
+  IF v_has_loc THEN
+    EXECUTE $q$
+      INSERT INTO public.kiosk_attendance
+        (employee_id, employee_name, action, "timestamp", lat, lng, accuracy, photo_path, photo_sha256)
+      VALUES ($1, $2, $3, now(), $4, $5, $6, $7, $8)
+      RETURNING "timestamp"
+    $q$
+    INTO v_ts
+    USING v_id, v_name, v_action, v_lat, v_lng, v_acc, v_photo, v_sha;
+    IF v_lat IS NULL OR v_lng IS NULL THEN
+      v_saved := false;
+    END IF;
+  ELSE
+    EXECUTE $q$
+      INSERT INTO public.kiosk_attendance
+        (employee_id, employee_name, action, "timestamp", photo_path, photo_sha256)
+      VALUES ($1, $2, $3, now(), $4, $5)
+      RETURNING "timestamp"
+    $q$
+    INTO v_ts
+    USING v_id, v_name, v_action, v_photo, v_sha;
+    v_saved := false;
+  END IF;
+
+  RETURN QUERY
+  SELECT v_id, v_name, v_action, v_ts, v_saved;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.admin_dar_de_baja(
   p_code text,

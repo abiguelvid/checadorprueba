@@ -1460,6 +1460,10 @@ test('los SQL 17, 18 y 19 no se ejecutaron solos y no borran historial', () => {
   assert.match(razon, /No guarda sueldo/);
   assert.match(baja, /kiosk_employees_recordatorio/);
   assert.match(baja, /admin_reactivar_empleado/);
+  assert.match(baja, /security_invoker = false/);
+  assert.doesNotMatch(baja, /kiosk_employees_activos[\s\S]*security_invoker = true/);
+  assert.match(baja, /ninguna persona activa lo tiene/);
+  assert.match(baja, /coalesce\(e\.estatus, 'activo'\) = 'activo' THEN 0 ELSE 1 END/);
   assert.doesNotMatch(baja, /DELETE FROM public\.kiosk_employees/i);
   assert.doesNotMatch(baja, /DELETE FROM public\.kiosk_attendance/i);
   assert.match(read('README-checador.md'), /19_baja_sin_borrar\.sql/);
