@@ -287,7 +287,7 @@
     <div data-view="revisar">
       <div class="card">
         <h2>Para revisar</h2>
-        <p class="note">Avisos para mirar con calma. No bloquean la checada ni cambian el registro. El periodo máximo es de 30 días.</p>
+        <p class="note">Avisos para mirar con calma. No bloquean la checada ni cambian el registro. Por defecto se ven 7 días. El periodo máximo es de 30 días.</p>
         <div class="filters hist-filters">
           <div>
             <label for="revFrom">Desde (CDMX)</label>
@@ -477,7 +477,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=fc2c3ec54ba6"></script>
+<script src="checador.js?v=ca44b8cb11b8"></script>
 <script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
@@ -1226,12 +1226,20 @@
   function reviewRange() {
     const to = $('revTo').value || Checador.todayCdmx();
     let from = $('revFrom').value;
-    if (!from) {
-      const start = new Date(to + 'T12:00:00');
-      start.setDate(start.getDate() - (Checador.REVIEW_RULES.lookbackDays - 1));
-      from = start.toISOString().slice(0, 10);
-    }
+    if (!from) from = shiftYmd(to, 1 - Checador.REVIEW_RULES.lookbackDays);
     return { from: from, to: to };
+  }
+
+  function shiftYmd(ymd, days) {
+    const parts = String(ymd).split('-').map(Number);
+    const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
+    return date.toISOString().slice(0, 10);
+  }
+
+  function reviewDays(from, to) {
+    const start = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+    const end = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+    return Math.round((end - start) / 86400000) + 1;
   }
 
   async function loadReview() {
@@ -1240,6 +1248,14 @@
     if (!$('revTo').value) $('revTo').value = Checador.todayCdmx();
     if (!$('revFrom').value) $('revFrom').value = reviewRange().from;
     const range = reviewRange();
+    if (range.from > range.to) {
+      setStatus($('revStatus'), 'La fecha de inicio no puede ser posterior a la de fin.', 'error');
+      return;
+    }
+    if (reviewDays(range.from, range.to) > Checador.REVIEW_RULES.maxDays) {
+      setStatus($('revStatus'), 'Para revisar admite hasta ' + Checador.REVIEW_RULES.maxDays + ' días. Acorta el periodo.', 'error');
+      return;
+    }
     setStatus($('revStatus'), 'Buscando avisos…');
     $('revLoad').disabled = true;
     list.replaceChildren();
@@ -1257,16 +1273,17 @@
         const card = document.createElement('article');
         card.className = 'review-card';
         const title = document.createElement('h3');
-        title.textContent = (row.employee_name || 'Empleado') + ' · ' + Checador.actionLabel(row.action);
+        title.textContent = (item.employee_name || row.employee_name || 'Empleado');
         const when = document.createElement('p');
         when.className = 'note';
-        when.textContent = Checador.formatCdmx(row.timestamp) + ' · ' + Checador.workplaceLabel(row);
+        when.textContent = item.count + (item.count === 1 ? ' checada' : ' checadas')
+          + '. La más reciente: ' + Checador.actionLabel(row.action)
+          + ' · ' + Checador.formatCdmx(row.timestamp)
+          + ' · ' + Checador.workplaceLabel(row);
         const reasons = document.createElement('ul');
-        item.reasons.forEach(text => {
-          const li = document.createElement('li');
-          li.textContent = text;
-          reasons.appendChild(li);
-        });
+        const li = document.createElement('li');
+        li.textContent = item.reason;
+        reasons.appendChild(li);
         const actions = document.createElement('div');
         actions.className = 'row-actions';
         const link = mapLink(row);
@@ -1287,7 +1304,7 @@
         card.append(title, when, reasons, actions);
         list.appendChild(card);
       });
-      setStatus($('revStatus'), flagged.length ? flagged.length + ' checada(s) para revisar.' : '', flagged.length ? 'ok' : '');
+      setStatus($('revStatus'), flagged.length ? flagged.length + ' aviso(s) para revisar.' : '', flagged.length ? 'ok' : '');
     } catch (err) {
       setStatus($('revStatus'), err.message, 'error');
     } finally {
