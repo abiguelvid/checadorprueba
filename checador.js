@@ -162,6 +162,85 @@
     return 'hol';
   }
 
+  /* Umbrales de «Para revisar». Solo avisan; no bloquean la checada. */
+  const REVIEW_RULES = {
+    lookbackDays: 30,
+    officeAccuracyM: 100,
+    veryPoorAccuracyM: 1000,
+    repeatCount: 4,
+    repeatIgnoreMs: 60000,
+    jumpKm: 1,
+    jumpKmh: 120
+  };
+
+  function reviewAccuracy(row) {
+    if (row == null || row.accuracy == null || row.accuracy === '') return null;
+    const value = Number(row.accuracy);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function flagAttendanceForReview(rows, rules) {
+    const cfg = Object.assign({}, REVIEW_RULES, rules || {});
+    const list = (rows || []).slice().sort(function (a, b) {
+      return String(a && a.timestamp || '').localeCompare(String(b && b.timestamp || ''));
+    });
+    const repeatCount = {};
+    const lastSameCoord = {};
+    list.forEach(function (row) {
+      const coords = readCoords(row);
+      if (!coords || !row.employee_id) return;
+      const key = row.employee_id + '|' + coords.lat + '|' + coords.lng;
+      const at = new Date(row.timestamp).getTime();
+      const prev = lastSameCoord[key];
+      if (prev != null && Number.isFinite(at) && at - prev <= cfg.repeatIgnoreMs) return;
+      repeatCount[key] = (repeatCount[key] || 0) + 1;
+      if (Number.isFinite(at)) lastSameCoord[key] = at;
+    });
+
+    const previous = {};
+    const flagged = [];
+    list.forEach(function (row) {
+      const reasons = [];
+      const coords = readCoords(row);
+      const accuracy = reviewAccuracy(row);
+      const place = workplaceLabel(row);
+      if (!coords || accuracy == null || accuracy === 0) {
+        reasons.push('La ubicación llegó sin una precisión usable.');
+      } else {
+        if (place === 'Oficina' && accuracy > cfg.officeAccuracyM) {
+          reasons.push('La checada quedó como Oficina, pero la precisión de la ubicación es amplia.');
+        }
+        if (accuracy > cfg.veryPoorAccuracyM) {
+          reasons.push('La precisión de la ubicación es muy amplia.');
+        }
+      }
+      if (coords && row.employee_id) {
+        const key = row.employee_id + '|' + coords.lat + '|' + coords.lng;
+        if ((repeatCount[key] || 0) >= cfg.repeatCount) {
+          reasons.push('Esta misma coordenada se repitió varias veces en el periodo.');
+        }
+      }
+      const prev = row.employee_id ? previous[row.employee_id] : null;
+      if (coords && prev && readCoords(prev)) {
+        const prevCoords = readCoords(prev);
+        const meters = haversineMeters(prevCoords.lat, prevCoords.lng, coords.lat, coords.lng);
+        const prevAcc = reviewAccuracy(prev) || 0;
+        const thisAcc = accuracy || 0;
+        const effective = meters == null ? null : Math.max(0, meters - prevAcc - thisAcc);
+        const dt = new Date(row.timestamp).getTime() - new Date(prev.timestamp).getTime();
+        if (effective != null && effective > cfg.jumpKm * 1000 && dt > 0) {
+          const kmh = (effective / 1000) / (dt / 3600000);
+          if (kmh > cfg.jumpKmh) {
+            reasons.push('El desplazamiento respecto de la checada anterior no es compatible con el tiempo transcurrido.');
+          }
+        }
+      }
+      if (row.employee_id && coords) previous[row.employee_id] = row;
+      if (reasons.length) flagged.push({ row: row, reasons: reasons });
+    });
+    return flagged;
+  }
+
   function workplaceForDay(punches) {
     const rows = (punches || []).slice().sort(function (a, b) {
       return String(a && a.timestamp || '').localeCompare(String(b && b.timestamp || ''));
@@ -2359,6 +2438,8 @@
     RAZONES_SOCIALES,
     officeSite,
     haversineMeters,
+    REVIEW_RULES,
+    flagAttendanceForReview,
     workplaceLabel,
     workplaceForDay,
     workplaceClass,

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nanofactor · Empleados</title>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="checador.css?v=ab89aeac08b3" />
+  <link rel="stylesheet" href="checador.css?v=1f82d2e11efe" />
 </head>
 <body>
 <div class="app">
@@ -15,6 +15,7 @@
   <nav class="nav" id="navMain">
     <button type="button" data-go="vivo" class="on">Hoy en vivo</button>
     <button type="button" data-go="historial">Historial</button>
+    <button type="button" data-go="revisar">Para revisar</button>
     <button type="button" data-go="empleados">Empleados</button>
     <button type="button" data-go="solicitudes">Solicitudes <em id="solCount" hidden></em></button>
     <button type="button" data-go="reportes">Reportes</button>
@@ -283,6 +284,26 @@
       </div>
     </div>
 
+    <div data-view="revisar">
+      <div class="card">
+        <h2>Para revisar</h2>
+        <p class="note">Avisos para mirar con calma. No bloquean la checada ni cambian el registro. El periodo máximo es de 30 días.</p>
+        <div class="filters hist-filters">
+          <div>
+            <label for="revFrom">Desde (CDMX)</label>
+            <input id="revFrom" type="date" />
+          </div>
+          <div>
+            <label for="revTo">Hasta (CDMX)</label>
+            <input id="revTo" type="date" />
+          </div>
+          <button class="btn" id="revLoad" type="button">Ver avisos</button>
+        </div>
+        <div class="status-bar" id="revStatus" role="status"></div>
+        <div class="hist-list review-list" id="revList"></div>
+      </div>
+    </div>
+
     <div data-view="reportes">
       <div class="card">
         <h2>Reportes</h2>
@@ -456,7 +477,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=42e1e815a6a9"></script>
+<script src="checador.js?v=fc2c3ec54ba6"></script>
 <script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
@@ -1202,6 +1223,78 @@
     }));
   }
 
+  function reviewRange() {
+    const to = $('revTo').value || Checador.todayCdmx();
+    let from = $('revFrom').value;
+    if (!from) {
+      const start = new Date(to + 'T12:00:00');
+      start.setDate(start.getDate() - (Checador.REVIEW_RULES.lookbackDays - 1));
+      from = start.toISOString().slice(0, 10);
+    }
+    return { from: from, to: to };
+  }
+
+  async function loadReview() {
+    const list = $('revList');
+    if (!list) return;
+    if (!$('revTo').value) $('revTo').value = Checador.todayCdmx();
+    if (!$('revFrom').value) $('revFrom').value = reviewRange().from;
+    const range = reviewRange();
+    setStatus($('revStatus'), 'Buscando avisos…');
+    $('revLoad').disabled = true;
+    list.replaceChildren();
+    try {
+      const rows = await Checador.listRecordsRange('', range.from, range.to) || [];
+      const flagged = Checador.flagAttendanceForReview(rows);
+      if (!flagged.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty';
+        empty.textContent = 'No hay checadas para revisar en ese periodo.';
+        list.appendChild(empty);
+      }
+      flagged.forEach(item => {
+        const row = item.row;
+        const card = document.createElement('article');
+        card.className = 'review-card';
+        const title = document.createElement('h3');
+        title.textContent = (row.employee_name || 'Empleado') + ' · ' + Checador.actionLabel(row.action);
+        const when = document.createElement('p');
+        when.className = 'note';
+        when.textContent = Checador.formatCdmx(row.timestamp) + ' · ' + Checador.workplaceLabel(row);
+        const reasons = document.createElement('ul');
+        item.reasons.forEach(text => {
+          const li = document.createElement('li');
+          li.textContent = text;
+          reasons.appendChild(li);
+        });
+        const actions = document.createElement('div');
+        actions.className = 'row-actions';
+        const link = mapLink(row);
+        if (link) actions.appendChild(link);
+        if (Checador.isPhotoPath(row.photo_path)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-outline photo-btn';
+          btn.textContent = 'Ver foto';
+          btn.addEventListener('click', () => showPhoto(row, btn));
+          actions.appendChild(btn);
+        } else {
+          const span = document.createElement('span');
+          span.className = 'sin-foto';
+          span.textContent = 'sin foto';
+          actions.appendChild(span);
+        }
+        card.append(title, when, reasons, actions);
+        list.appendChild(card);
+      });
+      setStatus($('revStatus'), flagged.length ? flagged.length + ' checada(s) para revisar.' : '', flagged.length ? 'ok' : '');
+    } catch (err) {
+      setStatus($('revStatus'), err.message, 'error');
+    } finally {
+      $('revLoad').disabled = false;
+    }
+  }
+
   async function loadRecords() {
     setStatus($('recStatus'), 'Cargando historial…');
     $('recLoad').disabled = true;
@@ -1598,6 +1691,7 @@
   $('empBajas').addEventListener('change', render);
   $('recBajas').addEventListener('change', () => { fillRecordEmployees(); loadRecords(); });
   $('recLoad').addEventListener('click', loadRecords);
+  $('revLoad').addEventListener('click', loadReview);
   $('recPlace').addEventListener('change', () => loadRecords());
   $('nomLoad').addEventListener('click', loadPayroll);
   $('nomXlsx').addEventListener('click', downloadPayroll);
@@ -1988,10 +2082,11 @@
   function showView(name) {
     document.querySelectorAll('[data-view]').forEach(el => el.classList.toggle('show', el.getAttribute('data-view') === name));
     document.querySelectorAll('#navMain button').forEach(btn => btn.classList.toggle('on', btn.getAttribute('data-go') === name));
-    const titles = { vivo: 'Quién está en planta', historial: 'Historial', empleados: 'Empleados', solicitudes: 'Solicitudes', reportes: 'Reportes', alertas: 'Alertas' };
+    const titles = { vivo: 'Quién está en planta', historial: 'Historial', revisar: 'Para revisar', empleados: 'Empleados', solicitudes: 'Solicitudes', reportes: 'Reportes', alertas: 'Alertas' };
     $('panelTitle').textContent = titles[name] || 'Recursos Humanos';
     $('liveTag').hidden = name !== 'vivo';
     if (name === 'historial') loadRecords();
+    if (name === 'revisar') loadReview();
     if (name === 'reportes' && !lastPayroll) loadPayroll();
   }
 

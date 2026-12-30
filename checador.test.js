@@ -1532,6 +1532,38 @@ test('la baja nueva pide fecha y un motivo de la lista', () => {
   assert.match(read('README-checador.md'), /21_motivo_baja_obligatorio\.sql/);
 });
 
+test('para revisar marca checadas raras sin bloquear', () => {
+  const office = { lat: 19.40095, lng: -99.14935, workplace: 'Oficina' };
+  const rows = [
+    { id: '1', employee_id: EMP_A, employee_name: 'Persona Uno', action: 'checkin', timestamp: '2026-12-01T15:00:00Z', ...office, accuracy: 12 },
+    { id: '2', employee_id: EMP_A, employee_name: 'Persona Uno', action: 'checkout', timestamp: '2026-12-01T23:00:00Z', lat: 19.40095, lng: -99.14935, accuracy: 140, workplace: 'Oficina' },
+    { id: '3', employee_id: EMP_B, employee_name: 'Persona Dos', action: 'checkin', timestamp: '2026-12-02T15:00:00Z', lat: 19.43, lng: -99.13, accuracy: 1800, workplace: 'Remoto' },
+    { id: '4', employee_id: EMP_B, employee_name: 'Persona Dos', action: 'checkout', timestamp: '2026-12-02T15:10:00Z', lat: 20.67, lng: -103.35, accuracy: 20, workplace: 'Remoto' }
+  ];
+  for (let i = 0; i < 4; i++) {
+    rows.push({
+      id: 'r' + i,
+      employee_id: EMP_A,
+      action: 'checkin',
+      timestamp: '2026-12-0' + (i + 3) + 'T15:00:00Z',
+      lat: 19.41,
+      lng: -99.16,
+      accuracy: 15,
+      workplace: 'Remoto'
+    });
+  }
+  const flagged = Checador.flagAttendanceForReview(rows);
+  const reasons = flagged.map(item => item.row.id + ':' + item.reasons.join('|')).join('\n');
+  assert.match(reasons, /2:.*precisión de la ubicación es amplia/);
+  assert.match(reasons, /3:.*muy amplia/);
+  assert.match(reasons, /4:.*no es compatible/);
+  assert.match(reasons, /r0:.*misma coordenada se repitió/);
+  assert.equal(flagged.some(item => item.row.id === '1'), false);
+  assert.match(read('admin-empleados.html'), /Para revisar/);
+  assert.match(read('admin-empleados.html'), /flagAttendanceForReview/);
+  assert.equal(Checador.REVIEW_RULES.repeatCount, 4);
+});
+
 test('quien está trabajando se clasifica con el último marcaje ubicado', () => {
   const office = { lat: 19.40095, lng: -99.14935 };
   const remote = { lat: 19.4326, lng: -99.1332 };
