@@ -122,6 +122,15 @@ label, .ctrl-label {
 }
 .hist-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
 .hist-card .facts { grid-template-columns: 90px 1fr; margin: 8px 0; }
+.punch-line { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.map-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: 4px 10px; border-radius: 10px;
+  color: var(--cobalt); font-weight: 700; text-decoration: none;
+  border: 1px solid var(--line); background: var(--surface);
+}
+.map-link:hover { text-decoration: underline; }
+.person .map-link { margin-left: auto; }
 .nom-sheet { margin-top: 18px; }
 .nom-sheet h3 { margin: 0; font-size: 20px; }
 .nom-razon { margin: 4px 0 10px; font-weight: 700; }

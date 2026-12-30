@@ -70,7 +70,7 @@ Los PIN asignados no se republican en este documento. Están en la base y se con
 
 1. Abre `admin-empleados.html`.
 2. Escribe el código de acceso (`nfg-rh` hasta que lo cambies) y pulsa **Entrar**.
-3. **Historial:** un renglón por persona y día, con entrada, comida, salida, horas, Oficina o Remoto y el estado del día. Filtros de empleado, fechas, lugar y Bajas / inactivos. La foto se abre al dar clic, con una URL firmada de 60 segundos.
+3. **Historial:** un renglón por persona y día, con entrada, comida, salida, horas, Oficina o Remoto y el estado del día. Cada marcaje con coordenadas tiene un enlace Mapa a Google Maps. Filtros de empleado, fechas, lugar y Bajas / inactivos. La foto se abre al dar clic, con una URL firmada de 60 segundos. En Hoy en vivo, el enlace Mapa abre la ubicación del marcaje que se está mostrando.
 3b. **Reportes → Incidencias de nómina:** quincena en pantalla y Excel, una hoja por razón social. Quien se dio de baja solo sale en la quincena de esa fecha.
 4. **Verificar integridad** recorre la cadena de la bitácora y contrasta la huella de las fotos de esa lista. El último hash conviene copiarlo fuera de Supabase.
 5. Para agregar: nombre, PIN de 4 dígitos o **Generar PIN** (no repite los que ya están) y **Agregar**. En la fila también está **Historial** y **Ficha**.

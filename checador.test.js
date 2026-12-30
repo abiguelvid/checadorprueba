@@ -1425,6 +1425,20 @@ test('el historial arma un renglón por día con comida y estado', () => {
   assert.equal(days[0].workplace_in, 'Oficina');
   assert.equal(!!days[0].lunch_out, true);
   assert.equal(!!days[0].hours, true);
+  assert.equal(Checador.mapsUrl(days[0].checkin.lat, days[0].checkin.lng), 'https://www.google.com/maps?q=19.40095%2C-99.14935');
+  assert.equal(Checador.mapsUrl(days[0].lunch_in.lat, days[0].lunch_in.lng), 'https://www.google.com/maps?q=19.41%2C-99.16');
+  assert.equal(Checador.mapsUrl(null, null), null);
+  const admin = read('admin-empleados.html');
+  assert.match(admin, /function mapLink/);
+  assert.match(admin, /Checador\.mapsUrl/);
+  assert.match(admin, /punchLine\(day\.checkin\)/);
+  assert.match(admin, /punchLine\(day\.lunch_out\)/);
+  assert.match(admin, /punchLine\(day\.checkout\)/);
+  assert.match(admin, /personRow\(row, \{ cls: 'ok', text: place \}, hour, last\)/);
+  const tablero = read('external-check-in-dashboard.html');
+  assert.match(tablero, /Checador\.mapsUrl\(rec\.inRec\.lat, rec\.inRec\.lng\)/);
+  assert.match(tablero, /mapAnchor\('Ubicación entrada'/);
+  assert.match(tablero, /target="_blank"/);
 });
 
 test('la nómina de ejemplo no usa personas reales y respeta la baja', () => {

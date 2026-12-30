@@ -259,7 +259,7 @@
           <button class="btn btn-outline" id="btnAudit" type="button">Verificar integridad</button>
         </div>
         <div class="status-bar" id="auditStatus" role="status"></div>
-        <div class="note">La foto se abre al dar clic, con un enlace firmado de un minuto. Verificar integridad recorre la cadena de hashes y contrasta las fotos de esta lista.</div>
+        <div class="note">La foto se abre al dar clic, con un enlace firmado de un minuto. Verificar integridad recorre la cadena de hashes y contrasta las fotos de esta lista. Si la checada tiene coordenadas, Mapa abre esa ubicación en Google Maps.</div>
         <div class="status-bar" id="recStatus" role="status"></div>
         <div class="hist-list" id="histList"></div>
         <div class="table-wrap hist-table-wrap">
@@ -934,6 +934,46 @@
     return row ? Checador.formatCdmxTime(row.timestamp) : '—';
   }
 
+  function mapLink(row) {
+    const coords = Checador.readCoords(row);
+    const url = coords && Checador.mapsUrl(coords.lat, coords.lng);
+    if (!url) return null;
+    const link = document.createElement('a');
+    link.className = 'map-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Mapa';
+    const acc = coords.accuracy == null ? '' : ', precisión ' + Math.round(coords.accuracy) + ' m';
+    link.title = 'Abrir en Google Maps' + acc;
+    link.setAttribute('aria-label', 'Abrir ubicación en Google Maps');
+    return link;
+  }
+
+  function punchLine(row) {
+    const wrap = document.createElement('span');
+    wrap.className = 'punch-line';
+    const time = document.createElement('span');
+    time.textContent = punchTime(row);
+    wrap.appendChild(time);
+    const link = mapLink(row);
+    if (link) wrap.appendChild(link);
+    return wrap;
+  }
+
+  function mealLine(day) {
+    const wrap = document.createElement('span');
+    wrap.className = 'punch-line';
+    if (!day.lunch_out && !day.lunch_in) {
+      wrap.textContent = '—';
+      return wrap;
+    }
+    wrap.appendChild(punchLine(day.lunch_out));
+    wrap.appendChild(document.createTextNode(' / '));
+    wrap.appendChild(punchLine(day.lunch_in));
+    return wrap;
+  }
+
   function photoButtons(day) {
     const wrap = document.createElement('div');
     wrap.className = 'row-actions';
@@ -983,13 +1023,11 @@
       const who = document.createElement('td');
       who.textContent = day.employee_name || '—';
       const entrada = document.createElement('td');
-      entrada.textContent = punchTime(day.checkin);
+      entrada.appendChild(punchLine(day.checkin));
       const comida = document.createElement('td');
-      comida.textContent = day.lunch_out || day.lunch_in
-        ? punchTime(day.lunch_out) + ' / ' + punchTime(day.lunch_in)
-        : '—';
+      comida.appendChild(mealLine(day));
       const salida = document.createElement('td');
-      salida.textContent = punchTime(day.checkout);
+      salida.appendChild(punchLine(day.checkout));
       const horas = document.createElement('td');
       horas.textContent = day.hours || '—';
       const lugar = document.createElement('td');
@@ -1018,11 +1056,17 @@
       head.append(title, pill.cloneNode(true));
       const facts = document.createElement('dl');
       facts.className = 'facts';
-      [['Entrada', punchTime(day.checkin)], ['Comida', comida.textContent], ['Salida', punchTime(day.checkout)], ['Horas', day.hours || '—']].forEach(pair => {
+      [
+        ['Entrada', punchLine(day.checkin)],
+        ['Comida', mealLine(day)],
+        ['Salida', punchLine(day.checkout)],
+        ['Horas', day.hours || '—']
+      ].forEach(pair => {
         const dt = document.createElement('dt');
         dt.textContent = pair[0];
         const dd = document.createElement('dd');
-        dd.textContent = pair[1];
+        if (typeof pair[1] === 'string') dd.textContent = pair[1];
+        else dd.appendChild(pair[1]);
         facts.append(dt, dd);
       });
       const places = document.createElement('div');
@@ -1955,7 +1999,7 @@
     return String(name || '').trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('') || '·';
   }
 
-  function personRow(row, pill, extra) {
+  function personRow(row, pill, extra, punch) {
     const box = document.createElement('div');
     box.className = 'person';
     const av = document.createElement('div');
@@ -1972,6 +2016,8 @@
     tag.className = 'pill ' + pill.cls;
     tag.textContent = pill.text;
     box.append(av, text, tag);
+    const link = mapLink(punch);
+    if (link) box.appendChild(link);
     return box;
   }
 
@@ -2051,11 +2097,11 @@
         return;
       }
       const hour = Checador.formatCdmx(last.timestamp);
-      if (last.action === 'lunch_out') groups.lunch.push(personRow(row, { cls: 'vac', text: 'Salió a comer' }, hour));
-      else if (last.action === 'checkout') groups.out.push(personRow(row, { cls: 'hol', text: 'Salió' }, hour));
+      if (last.action === 'lunch_out') groups.lunch.push(personRow(row, { cls: 'vac', text: 'Salió a comer' }, hour, last));
+      else if (last.action === 'checkout') groups.out.push(personRow(row, { cls: 'hol', text: 'Salió' }, hour, last));
       else {
         const place = Checador.workplaceForDay(punches);
-        groups.in.push({ place: place, node: personRow(row, { cls: 'ok', text: place }, hour) });
+        groups.in.push({ place: place, node: personRow(row, { cls: 'ok', text: place }, hour, last) });
       }
     });
     board.replaceChildren(
