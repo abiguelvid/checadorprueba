@@ -1434,7 +1434,13 @@ test('el historial arma un renglón por día con comida y estado', () => {
   assert.match(admin, /punchLine\(day\.checkin\)/);
   assert.match(admin, /punchLine\(day\.lunch_out\)/);
   assert.match(admin, /punchLine\(day\.checkout\)/);
-  assert.match(admin, /personRow\(row, \{ cls: 'ok', text: place \}, hour, last\)/);
+  assert.match(admin, /personRow\(row, null, hour, last\)/);
+  assert.match(admin, /personRow\(row, null, ''\)/);
+  assert.match(admin, /text: 'Salió'/);
+  assert.match(admin, /Día personal/);
+  assert.doesNotMatch(admin, /text: 'Sin entrada'/);
+  assert.doesNotMatch(admin, /text: 'Salió a comer'/);
+  assert.match(admin, /checador\.css\?v=/);
   const tablero = read('external-check-in-dashboard.html');
   assert.match(tablero, /Checador\.mapsUrl\(rec\.inRec\.lat, rec\.inRec\.lng\)/);
   assert.match(tablero, /mapAnchor\('Ubicación entrada'/);
