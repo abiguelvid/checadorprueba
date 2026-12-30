@@ -1469,7 +1469,12 @@ test('los SQL 17, 18 y 19 no se ejecutaron solos y no borran historial', () => {
   assert.match(salto, /pending_manager/);
   assert.match(salto, /pending_hr/);
   assert.match(salto, /manager_externo_id/);
+  assert.match(salto, /Aprobado por RH en nombre de/);
+  assert.match(salto, /Este manager no entra al checador/);
+  assert.match(salto, /kiosk_avisos_manager_externo/);
   assert.match(salto, /RH ya decidió esta solicitud/);
+  assert.match(salto, /Esta solicitud ya no está pendiente del manager/);
+  assert.match(salto, /AND r.status = v_status/);
   assert.match(salto, /admin_decide_vacation\(text,uuid,text,text\)/);
   assert.doesNotMatch(salto, /DELETE FROM public\.kiosk_vacation_requests/i);
   assert.match(read('admin-empleados.html'), /Aprobar directo/);
