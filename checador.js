@@ -1,9 +1,6 @@
 /* Checador Nanofactor
    Cliente compartido del tablero, el kiosko y la admin.
-   Habla con Supabase por la anon key. Si las funciones todavía no
-   existen, el kiosko inserta directo, pero nunca sin lat y lng.
-   El código de abajo solo aplica ANTES de correr sql/03. Después, el
-   código válido es el de la tabla kiosk_settings (ver README-checador.md). */
+   Habla con Supabase por la anon key. El código de RH no va en este archivo. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -11,7 +8,6 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   const SUPABASE_URL = 'https://pjicnaamvuluommctphb.supabase.co';
   const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBqaWNuYWFtdnVsdW9tbWN0cGhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0ODUwMjcsImV4cCI6MjA4ODA2MTAyN30.RevJFA0u6Ts4la2vyjgaTgtvqFWeqJTo0zrCg8wOCOY';
-  const ADMIN_ACCESS_CODE_FALLBACK = 'nfg-rh';
   const DUPLICATE_WINDOW_MS = 60 * 1000;
   const PHOTO_BUCKET = 'attendance-photos';
   const PHOTO_MAX_WIDTH = 640;
@@ -46,6 +42,8 @@
     adminMode: null,
     verifyMode: null,
     registerMode: null,
+    adminCode: '',
+    employeePin: '',
     officeSite: null,
     labeledAttendance: null
   };
@@ -56,6 +54,10 @@
     state.registerMode = null;
     state.officeSite = null;
     state.labeledAttendance = null;
+    state.adminCode = '';
+    state.employeePin = '';
+    state.employeePinRaw = '';
+    state.employeeToken = '';
   }
 
   function normalizeName(name) {
@@ -162,6 +164,101 @@
     return 'hol';
   }
 
+  /* Umbrales de «Para revisar». Solo avisan; no bloquean la checada. */
+  const REVIEW_RULES = {
+    lookbackDays: 7,
+    maxDays: 30,
+    officeAccuracyM: 300,
+    veryPoorAccuracyM: 1000,
+    repeatCount: 4,
+    repeatIgnoreMs: 60000,
+    jumpKm: 1,
+    jumpKmh: 120
+  };
+
+  function reviewAccuracy(row) {
+    if (row == null || row.accuracy == null || row.accuracy === '') return null;
+    const value = Number(row.accuracy);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function flagAttendanceForReview(rows, rules) {
+    const cfg = Object.assign({}, REVIEW_RULES, rules || {});
+    const list = (rows || []).slice().sort(function (a, b) {
+      return String(a && a.timestamp || '').localeCompare(String(b && b.timestamp || ''));
+    });
+    const repeatCount = {};
+    const lastSameCoord = {};
+    list.forEach(function (row) {
+      const coords = readCoords(row);
+      if (!coords || !row.employee_id) return;
+      const key = row.employee_id + '|' + coords.lat + '|' + coords.lng;
+      const at = new Date(row.timestamp).getTime();
+      const prev = lastSameCoord[key];
+      if (prev != null && Number.isFinite(at) && at - prev <= cfg.repeatIgnoreMs) return;
+      repeatCount[key] = (repeatCount[key] || 0) + 1;
+      if (Number.isFinite(at)) lastSameCoord[key] = at;
+    });
+
+    const previous = {};
+    const flagged = new Map();
+    list.forEach(function (row) {
+      const reasons = [];
+      const coords = readCoords(row);
+      const accuracy = reviewAccuracy(row);
+      const place = workplaceLabel(row);
+      if (!coords || accuracy == null || accuracy === 0) {
+        reasons.push('La ubicación llegó sin una precisión usable.');
+      } else {
+        if (place === 'Oficina' && accuracy > cfg.officeAccuracyM) {
+          reasons.push('La checada quedó como Oficina, pero la precisión de la ubicación es amplia.');
+        }
+        if (accuracy > cfg.veryPoorAccuracyM) {
+          reasons.push('La precisión de la ubicación es muy amplia.');
+        }
+      }
+      if (coords && row.employee_id && place !== 'Oficina') {
+        const key = row.employee_id + '|' + coords.lat + '|' + coords.lng;
+        if ((repeatCount[key] || 0) >= cfg.repeatCount) {
+          reasons.push('Esta misma coordenada se repitió varias veces en el periodo.');
+        }
+      }
+      const prev = row.employee_id ? previous[row.employee_id] : null;
+      if (coords && prev && readCoords(prev)) {
+        const prevCoords = readCoords(prev);
+        const meters = haversineMeters(prevCoords.lat, prevCoords.lng, coords.lat, coords.lng);
+        const prevAcc = reviewAccuracy(prev) || 0;
+        const thisAcc = accuracy || 0;
+        const effective = meters == null ? null : Math.max(0, meters - prevAcc - thisAcc);
+        const dt = new Date(row.timestamp).getTime() - new Date(prev.timestamp).getTime();
+        if (effective != null && effective > cfg.jumpKm * 1000 && dt > 0) {
+          const kmh = (effective / 1000) / (dt / 3600000);
+          if (kmh > cfg.jumpKmh) {
+            reasons.push('El desplazamiento respecto de la checada anterior no es compatible con el tiempo transcurrido.');
+          }
+        }
+      }
+      if (row.employee_id && coords) previous[row.employee_id] = row;
+      reasons.forEach(function (reason) {
+        const groupKey = String(row.employee_id || row.employee_name || '') + '|' + reason;
+        const current = flagged.get(groupKey);
+        if (!current) {
+          flagged.set(groupKey, {
+            employee_id: row.employee_id,
+            employee_name: row.employee_name,
+            reason: reason,
+            count: 1,
+            row: row
+          });
+        } else {
+          current.count += 1;
+          current.row = row;
+        }
+      });
+    });
+    return Array.from(flagged.values());
+  }
+
   function workplaceForDay(punches) {
     const rows = (punches || []).slice().sort(function (a, b) {
       return String(a && a.timestamp || '').localeCompare(String(b && b.timestamp || ''));
@@ -176,6 +273,22 @@
 
   async function loadOfficeSite() {
     if (state.officeSite) return state.officeSite;
+    try {
+      const viaRpc = await rpc('kiosk_office_site_read', {});
+      const row = viaRpc && viaRpc[0];
+      if (row && asCoord(row.lat) != null && asCoord(row.lng) != null && Number(row.radius_m) > 0) {
+        state.officeSite = {
+          name: row.name || OFFICE_SITE_DEFAULT.name,
+          address: row.address || OFFICE_SITE_DEFAULT.address,
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+          radius_m: Number(row.radius_m)
+        };
+        return state.officeSite;
+      }
+    } catch (err) {
+      if (!isMissingFunction(err)) { /* sigue con la lectura directa si todavía existe */ }
+    }
     try {
       const rows = await request('kiosk_office_site?select=name,address,lat,lng,radius_m&id=eq.1&limit=1');
       const row = rows && rows[0];
@@ -493,7 +606,12 @@
   }
 
   async function rpc(fn, args) {
-    const data = await request('rpc/' + fn, { method: 'POST', body: args || {} });
+    const body = Object.assign({}, args || {});
+    if (body.p_code && state.adminCode && fn !== 'admin_login') body.p_code = state.adminCode;
+    if (fn !== 'kiosk_login' && body.p_pin && state.employeeToken && String(body.p_pin) === String(state.employeePinRaw || '')) {
+      body.p_pin = state.employeeToken;
+    }
+    const data = await request('rpc/' + fn, { method: 'POST', body: body });
     if (data == null) return [];
     return Array.isArray(data) ? data : [data];
   }
@@ -509,6 +627,11 @@
   }
 
   async function listDirectory() {
+    try {
+      return await rpc('kiosk_list_directory', {}) || [];
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
+    }
     try {
       return await request('kiosk_employees_activos?select=id,name&order=name.asc') || [];
     } catch (err) {
@@ -653,8 +776,36 @@
     }).format(new Date());
   }
 
+  async function listAttendanceRpc(employeeId, fromIso, toIso) {
+    if (!state.adminCode) return null;
+    const all = [];
+    let offset = 0;
+    for (let page = 0; page < 40; page++) {
+      let rows;
+      try {
+        rows = await rpc('admin_list_attendance', {
+          p_code: state.adminCode,
+          p_from: fromIso,
+          p_to: toIso,
+          p_employee_id: employeeId || null,
+          p_offset: offset,
+          p_limit: 500
+        }) || [];
+      } catch (err) {
+        if (isMissingFunction(err)) return null;
+        throw err;
+      }
+      all.push.apply(all, rows);
+      if (rows.length < 500) break;
+      offset += rows.length;
+    }
+    return stampWorkplace(all);
+  }
+
   async function listRecords(employeeId, ymd) {
     const bounds = cdmxDayBounds(ymd);
+    const viaRpc = await listAttendanceRpc(employeeId, bounds.from, bounds.to);
+    if (viaRpc) return viaRpc;
     let filter = '&timestamp=gte.' + encodeURIComponent(bounds.from)
       + '&timestamp=lte.' + encodeURIComponent(bounds.to)
       + '&order=timestamp.desc&limit=500';
@@ -696,9 +847,11 @@
     if (daysInclusive(from, to) > 62) throw new Error('El historial admite hasta 62 días. Acorta el rango.');
     const start = cdmxDayBounds(from);
     const end = cdmxDayBounds(to);
+    const viaRpc = await listAttendanceRpc(employeeId, start.from, end.to);
+    if (viaRpc) return viaRpc;
     let filter = '&timestamp=gte.' + encodeURIComponent(start.from)
       + '&timestamp=lte.' + encodeURIComponent(end.to)
-      + '&order=timestamp.asc&limit=5000';
+      + '&order=timestamp.asc';
     if (employeeId) {
       assertId(employeeId);
       filter += '&employee_id=eq.' + employeeId;
@@ -711,7 +864,7 @@
     const noPhoto = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy' + labeled + filter;
     const plain = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp' + filter;
     try {
-      const rows = await request(full) || [];
+      const rows = await requestPages(full);
       state.labeledAttendance = source === 'kiosk_attendance_labeled';
       return stampWorkplace(rows);
     } catch (err) {
@@ -721,13 +874,24 @@
       }
       if (isMissingPhotoHashColumn(err)) {
         try {
-          return stampWorkplace(await request(noHash) || []);
+          return stampWorkplace(await requestPages(noHash));
         } catch (err2) {
           return stampWorkplace(await listRecordsFallback(err2, noPhoto, plain));
         }
       }
       return stampWorkplace(await listRecordsFallback(err, noPhoto, plain));
     }
+  }
+
+  async function requestPages(path) {
+    const pageSize = 1000;
+    const all = [];
+    for (let offset = 0; offset < 50000; offset += pageSize) {
+      const rows = await request(path + '&limit=' + pageSize + '&offset=' + offset) || [];
+      all.push.apply(all, rows);
+      if (rows.length < pageSize) return all;
+    }
+    throw new Error('Hay más registros de los que se pueden leer de una vez. Acorta el periodo.');
   }
 
   async function listRecordsFallback(err, noPhoto, plain) {
@@ -745,6 +909,23 @@
 
   async function fetchAttendance(empId, dateFrom, dateTo) {
     assertId(empId);
+    if (state.adminCode) {
+      const fromYmd = String(dateFrom).slice(0, 10);
+      const toYmd = String(dateTo).slice(0, 10);
+      return await listRecordsRange(empId, fromYmd, toYmd);
+    }
+    if (state.employeePin) {
+      try {
+        const rows = await rpc('kiosk_fetch_attendance', {
+          p_pin: state.employeePin,
+          p_from: dateFrom,
+          p_to: dateTo
+        });
+        return stampWorkplace(rows || []);
+      } catch (err) {
+        if (!isMissingFunction(err)) throw err;
+      }
+    }
     const filter = 'employee_id=eq.' + empId
       + '&timestamp=gte.' + encodeURIComponent(dateFrom)
       + '&timestamp=lte.' + encodeURIComponent(dateTo)
@@ -771,28 +952,28 @@
     const clean = String(pin || '').trim();
     if (!isValidPin(clean)) return null;
 
-    if (state.verifyMode !== 'direct') {
+    try {
+      const rows = await rpc('kiosk_login', { p_pin: clean, p_device: deviceId() });
+      const session = rows && rows[0] ? rows[0] : rows;
+      if (session && session.ok === false) throw new Error(session.error || 'PIN no encontrado');
+      if (!session || !session.id) return null;
+      state.employeePinRaw = clean;
+      state.employeeToken = session.token || '';
+      state.employeePin = session.token || clean;
+      state.employeeId = session.id;
+      let presence = session.is_checked_in ? 'in' : 'out';
       try {
-        const rows = await rpc('verify_pin', { p_pin: clean });
-        state.verifyMode = 'rpc';
-        const found = rows[0] || null;
-        if (!found) return null;
-        await assertPinActive(clean);
-        let presence = found.is_checked_in ? 'in' : 'out';
-        try {
-          const last = await latestPunch(found.id);
-          presence = presenceFromAction(last && last.action);
-        } catch (_) { /* el indicador es opcional */ }
-        return {
-          id: found.id,
-          name: found.name,
-          is_checked_in: presence === 'in',
-          presence: presence
-        };
-      } catch (err) {
-        if (!isMissingFunction(err)) throw err;
-        state.verifyMode = 'direct';
-      }
+        const last = await latestPunch(session.id);
+        presence = presenceFromAction(last && last.action);
+      } catch (_) { /* el indicador es opcional */ }
+      return {
+        id: session.id,
+        name: session.name,
+        is_checked_in: presence === 'in',
+        presence: presence
+      };
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
     }
 
     let rows;
@@ -816,6 +997,7 @@
       isCheckedIn = presence === 'in';
     } catch (_) { /* el indicador de dentro/fuera es opcional */ }
 
+    state.employeePin = clean;
     return { id: emp.id, name: emp.name, is_checked_in: isCheckedIn, presence: presence };
   }
 
@@ -845,6 +1027,15 @@
 
   async function latestPunch(employeeId) {
     assertId(employeeId);
+    if (state.employeePin && !/^[0-9]{4}$/.test(state.employeePin)) {
+      try {
+        const rows = await rpc('kiosk_latest_punch', { p_token: state.employeeToken || state.employeePin });
+        return (rows && rows[0]) || null;
+      } catch (err) {
+        if (!isMissingFunction(err)) throw err;
+      }
+      return null;
+    }
     const rows = await request(
       'kiosk_attendance?select=action,timestamp&employee_id=eq.' + employeeId + '&order=timestamp.desc&limit=1'
     );
@@ -920,8 +1111,8 @@
 
     if (state.registerMode !== 'direct') {
       try {
-        const rows = await rpc('register_attendance', {
-          p_pin: cleanPin,
+        const rows = await rpc('register_attendance_session', {
+          p_token: state.employeeToken || state.employeePin,
           p_action: action,
           p_lat: loc.lat,
           p_lng: loc.lng,
@@ -1065,23 +1256,38 @@
     }
   }
 
+  function deviceId() {
+    try {
+      const key = 'checador.device';
+      let id = localStorage.getItem(key);
+      if (!id) {
+        id = Math.random().toString(16).slice(2) + Date.now().toString(16);
+        localStorage.setItem(key, id);
+      }
+      return id;
+    } catch (_) {
+      return 'sin-dispositivo';
+    }
+  }
+
   async function adminList(code) {
     const clean = String(code || '');
     if (!clean.trim()) throw authError();
-
-    if (state.adminMode !== 'direct') {
-      try {
-        const rows = await rpc('admin_list_employees', { p_code: clean });
-        state.adminMode = 'rpc';
-        return rows;
-      } catch (err) {
-        if (!isMissingFunction(err)) throw err;
+    try {
+      const login = await rpc('admin_login', { p_code: clean, p_device: deviceId() });
+      const session = login && login[0] ? login[0] : login;
+      if (!session || session.ok !== true || !session.token) {
+        throw new Error((session && session.error) || 'Código de acceso incorrecto');
       }
+      state.adminMode = 'rpc';
+      state.adminCode = session.token;
+      return await rpc('admin_list_employees', { p_code: session.token });
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
     }
-
-    if (clean !== ADMIN_ACCESS_CODE_FALLBACK) throw authError();
-    const rows = await listEmployeesDirect();
-    state.adminMode = 'direct';
+    const rows = await rpc('admin_list_employees', { p_code: clean });
+    state.adminMode = 'rpc';
+    state.adminCode = clean;
     return rows;
   }
 
@@ -1091,21 +1297,18 @@
     if (cleanName.length < 2) throw new Error('Escribe el nombre del empleado');
     if (!isValidPin(cleanPin)) throw new Error('El PIN debe tener 4 dígitos');
 
-    if (state.adminMode !== 'direct') {
-      try {
-        const rows = await rpc('admin_add_employee', {
-          p_code: String(code || ''),
-          p_name: cleanName,
-          p_pin: cleanPin
-        });
-        state.adminMode = 'rpc';
-        return rows[0] || { name: cleanName, pin: cleanPin };
-      } catch (err) {
-        if (!isMissingFunction(err)) throw err;
-      }
+    try {
+      const rows = await rpc('admin_add_employee', {
+        p_code: String(code || ''),
+        p_name: cleanName,
+        p_pin: cleanPin
+      });
+      state.adminMode = 'rpc';
+      return rows[0] || { name: cleanName, pin: cleanPin };
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
     }
 
-    if (String(code || '') !== ADMIN_ACCESS_CODE_FALLBACK) throw authError();
     const existing = await listEmployeesDirect();
     const nameKey = cleanName.toLocaleLowerCase('es');
     if ((existing || []).some(function (row) {
@@ -1128,8 +1331,14 @@
     }
   }
 
-  async function employeeHasHistory(id) {
+  async function employeeHasHistory(id, code) {
     assertId(id);
+    try {
+      const rows = await rpc('admin_employee_has_history', { p_code: state.adminCode || String(code || ''), p_id: id });
+      return rows === true || rows[0] === true;
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
+    }
     try {
       const rows = await request('kiosk_attendance?select=id&employee_id=eq.' + id + '&limit=1');
       return !!(rows && rows.length);
@@ -1140,21 +1349,30 @@
     }
   }
 
+  async function adminSetPin(code, id, pin) {
+    assertId(id);
+    const cleanPin = String(pin || '').trim();
+    if (!isValidPin(cleanPin)) throw new Error('El PIN debe tener 4 dígitos');
+    const saved = await rpc('admin_set_pin', {
+      p_code: String(code || ''),
+      p_employee_id: id,
+      p_pin: cleanPin
+    });
+    return saved;
+  }
+
   async function adminDelete(code, id) {
     assertId(id);
-    if (await employeeHasHistory(id)) {
+    if (await employeeHasHistory(id, code)) {
       throw new Error('No se quitó: esta persona ya tiene asistencia. Borrar la ficha podría eliminar ese historial y no se cambia el esquema. La ficha se queda.');
     }
-    if (state.adminMode !== 'direct') {
-      try {
-        await rpc('admin_delete_employee', { p_code: String(code || ''), p_id: id });
-        state.adminMode = 'rpc';
-        return true;
-      } catch (err) {
-        if (!isMissingFunction(err)) throw err;
-      }
+    try {
+      await rpc('admin_delete_employee', { p_code: String(code || ''), p_id: id });
+      state.adminMode = 'rpc';
+      return true;
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
     }
-    if (String(code || '') !== ADMIN_ACCESS_CODE_FALLBACK) throw authError();
     try {
       const data = await request('kiosk_employees?id=eq.' + id, {
         method: 'DELETE',
@@ -1228,6 +1446,12 @@
     return 'No se pudo abrir la foto.';
   }
 
+  async function prepareAttendancePhoto(pin) {
+    const path = await rpc('kiosk_prepare_photo', { p_token: state.employeeToken || state.employeePin || String(pin || '').trim() });
+    if (!isPhotoPath(path)) throw new Error('No se pudo preparar la foto. No se registró la asistencia.');
+    return path;
+  }
+
   async function uploadAttendancePhoto(photoPath, blob) {
     if (!isPhotoPath(photoPath)) {
       throw new Error('La ruta de la foto no es válida. No se registró la asistencia.');
@@ -1274,12 +1498,21 @@
 
   async function signedPhotoUrl(photoPath) {
     if (!isPhotoPath(photoPath)) throw new Error('No hay foto para esta checada.');
+    if (state.adminCode) {
+      const allowed = await rpc('admin_prepare_photo_sign', { p_token: state.adminCode, p_path: photoPath });
+      if (allowed !== true && !(Array.isArray(allowed) && allowed[0] === true)) {
+        throw new Error('No hay permiso para ver la foto.');
+      }
+    }
     const encoded = String(photoPath).split('/').map(encodeURIComponent).join('/');
     let data;
     try {
       data = await storageRequest('object/sign/' + PHOTO_BUCKET + '/' + encoded, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-kiosk-admin': state.adminCode || ''
+        },
         body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS })
       });
     } catch (err) {
@@ -1903,13 +2136,31 @@
       const holidays = await request(holidayPath) || [];
       let vacations = [];
       if (employeeId) {
-        vacations = await request(
-          'kiosk_approved_vacations?select=employee_id,start_date,end_date'
-          + '&employee_id=eq.' + employeeId
-          + '&start_date=lte.' + to
-          + '&end_date=gte.' + from
-          + '&limit=1000'
-        ) || [];
+        try {
+          if (state.adminCode) {
+            vacations = await rpc('admin_approved_for_employee', {
+              p_code: state.adminCode,
+              p_employee_id: employeeId,
+              p_from: from,
+              p_to: to
+            }) || [];
+          } else {
+            vacations = await rpc('kiosk_approved_for_employee', {
+              p_token: state.employeeToken || state.employeePin,
+              p_from: from,
+              p_to: to
+            }) || [];
+          }
+        } catch (err) {
+          if (!isMissingFunction(err)) throw err;
+          vacations = await request(
+            'kiosk_approved_vacations?select=employee_id,start_date,end_date'
+            + '&employee_id=eq.' + employeeId
+            + '&start_date=lte.' + to
+            + '&end_date=gte.' + from
+            + '&limit=1000'
+          ) || [];
+        }
       }
       return { available: true, holidays: holidays, vacations: vacations };
     } catch (err) {
@@ -2247,8 +2498,9 @@
     const clean = String(pin || '').trim();
     if (!isValidPin(clean)) throw new Error('Ingresa un PIN de 4 dígitos');
     try {
-      await assertPinActive(clean);
-      const rows = await rpc('vacation_portal', { p_pin: clean });
+      const found = await verifyPin(clean);
+      if (!found) throw new Error('PIN no encontrado');
+      const rows = await rpc('vacation_portal', { p_pin: state.employeePin });
       if (!rows[0]) throw new Error('PIN no encontrado');
       const portal = normalizePortal(rows[0]);
       if (portal.estatus === 'baja') {
@@ -2346,7 +2598,6 @@
 
   return {
     SUPABASE_URL,
-    ADMIN_ACCESS_CODE_FALLBACK,
     DUPLICATE_WINDOW_MS,
     PHOTO_BUCKET,
     PHOTO_MAX_WIDTH,
@@ -2359,6 +2610,8 @@
     RAZONES_SOCIALES,
     officeSite,
     haversineMeters,
+    REVIEW_RULES,
+    flagAttendanceForReview,
     workplaceLabel,
     workplaceForDay,
     workplaceClass,
@@ -2401,6 +2654,7 @@
     fitPhotoSize,
     cameraErrorMessage,
     compressPhotoFromVideo,
+    prepareAttendancePhoto,
     uploadAttendancePhoto,
     signedPhotoUrl,
     isAdminAuthError,
@@ -2422,6 +2676,7 @@
     readLocation,
     adminList,
     adminAdd,
+    adminSetPin,
     adminDelete,
     adminAuditHistory,
     adminVerifyAudit,

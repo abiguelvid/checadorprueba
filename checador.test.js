@@ -71,6 +71,9 @@ function jsonResponse(status, body) {
 function optionalSchemaMiss(url) {
   const text = String(url);
   if (text.includes('/rpc/kiosk_pin_blocked')) return jsonResponse(200, false);
+  if (text.includes('/rpc/kiosk_list_directory') || text.includes('/rpc/kiosk_office_site_read') || text.includes('/rpc/admin_list_attendance') || text.includes('/rpc/kiosk_fetch_attendance') || text.includes('/rpc/kiosk_approved_for_employee')) {
+    return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function' });
+  }
   if (text.includes('kiosk_office_site')) {
     return jsonResponse(404, { code: 'PGRST205', message: "Could not find the table 'public.kiosk_office_site' in the schema cache" });
   }
@@ -116,9 +119,9 @@ test('los 19 nombres normalizados coinciden en SQL y README', () => {
       assert.equal(text.includes(pin), false, file + ' publica un PIN del seed');
     });
   });
-  assert.equal(Checador.ADMIN_ACCESS_CODE_FALLBACK, 'nfg-rh');
-  assert.match(read('sql/03_seguridad_pin_y_admin.sql'), /'nfg-rh'/);
-  assert.match(read('checador.js'), /ADMIN_ACCESS_CODE_FALLBACK = 'nfg-rh'/);
+  assert.equal(read('checador.js').includes('ADMIN_ACCESS_CODE_FALLBACK'), false);
+  assert.equal(read('sql/22_cierre_aditivo.sql').includes('nfg-rh'), false);
+  assert.match(read('sql/23_cierre_acceso.sql'), /Falta fijar el código nuevo/);
 });
 
 test('el PIN aleatorio no choca y conserva 4 dígitos', () => {
@@ -155,8 +158,8 @@ test('verify_pin usa la función y no el fallback si responde vacío', async () 
   const found = await Checador.verifyPin('2465');
   assert.equal(found, null);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].url, /\/rpc\/verify_pin$/);
-  assert.deepEqual(calls[0].body, { p_pin: '2465' });
+  assert.match(calls[0].url, /\/rpc\/kiosk_login$/);
+  assert.equal(calls[0].body.p_pin, '2465');
 });
 
 test('sin la función, el kiosko busca el PIN en la tabla y registra con ubicación', async () => {
@@ -166,10 +169,10 @@ test('sin la función, el kiosko busca el PIN en la tabla y registra con ubicaci
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
       return jsonResponse(404, {
         code: 'PGRST202',
-        message: 'Could not find the function public.verify_pin in the schema cache'
+        message: 'Could not find the function public.kiosk_login in the schema cache'
       });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.2465')) {
@@ -218,13 +221,13 @@ test('si faltan columnas de ubicación, no inserta la checada', async () => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     const body = options.body ? JSON.parse(options.body) : null;
-    if (url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'MONICA RABASA', is_checked_in: false }]);
     }
-    if (options.method === 'POST') {
+    if (options.method === 'POST' && !String(url).includes('/rpc/')) {
       bodies.push(body);
       return jsonResponse(400, {
         code: 'PGRST204',
@@ -256,15 +259,15 @@ test('con la función nueva manda la ubicación y no inserta directo', async () 
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: '55555555-5555-5555-5555-555555555555', name: 'PAULINA CÓRDOVA WALTERSPIEL', is_checked_in: false }]);
     }
     if (url.endsWith('/rpc/kiosk_pin_blocked')) return jsonResponse(200, false);
     if (url.includes('select=action,timestamp')) return jsonResponse(200, []);
-    assert.match(url, /\/rpc\/register_attendance$/);
+    assert.match(url, /\/rpc\/register_attendance_session$/);
     const body = JSON.parse(options.body);
     assert.deepEqual(body, {
-      p_pin: '3656',
+      p_token: '3656',
       p_action: 'checkin',
       p_lat: 19.432,
       p_lng: -99.133,
@@ -314,48 +317,24 @@ test('el directorio público no pide la columna pin', async () => {
     return jsonResponse(200, []);
   };
   await Checador.listDirectory();
-  assert.match(seen, /select=id,name/);
+  assert.match(seen, /kiosk_list_directory/);
   assert.equal(seen.includes('pin'), false);
 });
 
-test('antes de la migración el código distinto de nfg-rh no lista empleados', async () => {
+test('si falta la función de lista, la admin no abre la tabla directo', async () => {
   Checador.resetClientState();
   global.fetch = async () => jsonResponse(404, {
     code: 'PGRST202',
     message: 'Could not find the function public.admin_list_employees'
   });
-  await assert.rejects(() => Checador.adminList('otra-cosa'), /Código de acceso incorrecto/);
+  const rows = await Checador.adminList('otra-cosa').catch(err => err);
+  assert.equal(rows instanceof Error, true);
 });
 
-test('antes de la migración nfg-rh lista, agrega y borra directo', async () => {
-  Checador.resetClientState();
-  const calls = [];
-  global.fetch = async (url, options) => {
-    const extraFirst = optionalSchemaMiss(url);
-    if (extraFirst) return extraFirst;
-    calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
-    if (url.includes('/rpc/')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.admin_list_employees' });
-    }
-    if (options.method === 'POST') {
-      return jsonResponse(201, [{ id: '33333333-3333-3333-3333-333333333333', name: 'NUEVA PERSONA', pin: '4444' }]);
-    }
-    if (options.method === 'DELETE') {
-      return jsonResponse(200, [{ id: '33333333-3333-3333-3333-333333333333' }]);
-    }
-    if (url.includes('kiosk_attendance?select=id&')) return jsonResponse(200, []);
-    return jsonResponse(200, [{ id: '33333333-3333-3333-3333-333333333333', name: 'Erick Torres', pin: '5293' }]);
-  };
-
-  const listed = await Checador.adminList('nfg-rh');
-  assert.equal(listed[0].name, 'Erick Torres');
-  await assert.rejects(() => Checador.adminAdd('nfg-rh', 'Erick Torres', '7777'), /Ya existe/);
-  await assert.rejects(() => Checador.adminAdd('nfg-rh', 'Otra Persona', '5293'), /PIN ya está asignado/);
-  const created = await Checador.adminAdd('nfg-rh', 'NUEVA  PERSONA', '4444');
-  assert.equal(created.pin, '4444');
-  assert.equal(calls.some(call => call.body && call.body.name === 'NUEVA PERSONA'), true);
-  await Checador.adminDelete('nfg-rh', '33333333-3333-3333-3333-333333333333');
-  assert.equal(calls.some(call => call.method === 'DELETE'), true);
+test('la lista de empleados ya no pide el PIN', async () => {
+  assert.equal(read('admin-empleados.html').includes('padPin(row.pin)'), false);
+  assert.match(read('admin-empleados.html'), /una sola vez/);
+  assert.match(read('external-check-in-dashboard.html'), /admin-empleados\.html/);
 });
 
 test('con las funciones, la admin manda el código y no lee pin directo', async () => {
@@ -365,6 +344,9 @@ test('con las funciones, la admin manda el código y no lee pin directo', async 
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, body: JSON.parse(options.body) });
+    if (url.endsWith('/rpc/admin_login')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.admin_login' });
+    }
     if (url.endsWith('/rpc/admin_list_employees')) {
       if (JSON.parse(options.body).p_code !== 'codigo-real') {
         return jsonResponse(400, { code: '28000', message: 'Código de acceso incorrecto' });
@@ -391,8 +373,8 @@ test('no repite la misma acción dentro de un minuto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin in the schema cache' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login in the schema cache' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'Persona' }]);
@@ -400,7 +382,7 @@ test('no repite la misma acción dentro de un minuto', async () => {
     if (url.includes('select=action,timestamp') || url.includes('select=action&')) {
       return jsonResponse(200, [{ action: 'checkin', timestamp: new Date().toISOString() }]);
     }
-    if (options.method === 'POST') {
+    if (options.method === 'POST' && !String(url).includes('/rpc/')) {
       posts.push(JSON.parse(options.body));
       return jsonResponse(201, [{ employee_name: 'Persona', action: 'checkin', timestamp: new Date().toISOString() }]);
     }
@@ -418,8 +400,8 @@ test('no repite la misma acción dentro de un minuto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance in the schema cache' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session in the schema cache' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'Persona' }]);
@@ -479,6 +461,7 @@ test('quitar colaborador no borra la ficha si ya hay asistencia', async () => {
 });
 
 test('el día de CDMX y el listado de registros piden la ubicación', async () => {
+  Checador.resetClientState();
   const bounds = Checador.cdmxDayBounds('2026-11-03');
   assert.equal(bounds.from, '2026-11-03T06:00:00.000Z');
   assert.equal(bounds.to, '2026-11-04T05:59:59.999Z');
@@ -530,8 +513,8 @@ test('la foto que no es del empleado no se inserta', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'Persona' }]);
@@ -560,14 +543,14 @@ test('si falta la columna photo_path no reintenta sin foto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'Persona', is_checked_in: false }]);
     }
-    if (url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
     if (url.includes('select=action,timestamp') || url.includes('select=action&')) return jsonResponse(200, []);
-    if (options && options.method === 'POST') {
+    if (options && options.method === 'POST' && !String(url).includes('/rpc/')) {
       bodies.push(JSON.parse(options.body));
       return jsonResponse(400, {
         code: 'PGRST204',
@@ -807,8 +790,8 @@ test('la comida no pide foto y respeta la secuencia del día', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'PERSONA' }]);
@@ -831,8 +814,8 @@ test('la comida no pide foto y respeta la secuencia del día', async () => {
   global.fetch = async (url) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'PERSONA' }]);
@@ -1108,6 +1091,47 @@ test('festivos y vacaciones se guardan con el código de admin y el tablero los 
   assert.match(read('README-checador.md'), /sql\/10_festivos_y_vacaciones\.sql/);
 });
 
+test('Mi espacio conserva el token y el calendario lo manda', async () => {
+  Checador.resetClientState();
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, body: options && options.body ? JSON.parse(options.body) : null });
+    if (String(url).endsWith('/rpc/kiosk_login')) {
+      return jsonResponse(200, { ok: true, token: 'token-de-ana', id: EMP_A, name: 'Ana', is_checked_in: false });
+    }
+    if (String(url).endsWith('/rpc/vacation_portal')) {
+      return jsonResponse(200, [{ employee_id: EMP_A, name: 'Ana', requests: [], team: [] }]);
+    }
+    if (String(url).includes('kiosk_holidays?')) return jsonResponse(200, []);
+    if (String(url).endsWith('/rpc/kiosk_approved_for_employee')) {
+      return jsonResponse(200, [{ employee_id: EMP_A, start_date: '2026-12-21', end_date: '2026-12-22' }]);
+    }
+    return jsonResponse(500, { message: url });
+  };
+  await Checador.vacationPortal('2465');
+  const calendar = await Checador.listExcusedCalendar(EMP_A, '2026-12-01', '2026-12-31');
+  assert.equal(calendar.vacations.length, 1);
+  const approved = calls.find(call => String(call.url).endsWith('/rpc/kiosk_approved_for_employee'));
+  assert.equal(approved.body.p_token, 'token-de-ana');
+  assert.doesNotMatch(read('checador.js'), /normalizePortal\(rows\[0\]\);\n\s*state\.employeePin = clean/);
+  assert.match(read('sql/22_cierre_aditivo.sql'), /La sesión expiró/);
+});
+
+test('el cierre y la reversa no dejan el PIN en claro ni rompen la foto', () => {
+  const close = read('sql/23_cierre_acceso.sql');
+  const undo = read('sql/24_cierre_reversa.sql');
+  assert.match(close, /^BEGIN;/m);
+  assert.match(close, /COMMIT;/);
+  assert.match(undo, /^BEGIN;/m);
+  assert.match(undo, /storage\.foldername\(storage\.objects\.name\)/);
+  assert.doesNotMatch(undo, /foldername\(name\)/);
+  assert.match(undo, /kiosk_day_status/);
+  assert.match(close, /pin = 'h' \|\| replace/);
+  assert.doesNotMatch(close, /SET pin = v_pin/);
+  assert.match(close, /to_jsonb\(e\) - ''pin'' - ''pin_hash''/);
+  assert.doesNotMatch(read('sql/22_cierre_aditivo.sql'), /guard_note\('pin-origin', v_origin, true/);
+});
+
 test('el portal de vacaciones solo habla con el PIN de quien entra', async () => {
   assert.equal(Checador.vacationStatusLabel('pending_manager'), 'Pendiente del manager');
   assert.equal(Checador.vacationStatusLabel('pending_hr'), 'Pendiente de RH');
@@ -1123,6 +1147,9 @@ test('el portal de vacaciones solo habla con el PIN de quien entra', async () =>
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, body: options && options.body ? JSON.parse(options.body) : null });
+    if (url.endsWith('/rpc/kiosk_login')) {
+      return jsonResponse(200, [{ id: EMP_A, name: 'Ana', is_checked_in: false }]);
+    }
     if (url.endsWith('/rpc/vacation_portal')) {
       return jsonResponse(200, [{
         employee_id: EMP_A,
@@ -1148,7 +1175,7 @@ test('el portal de vacaciones solo habla con el PIN de quien entra', async () =>
   assert.equal(session.requests[0].status, 'pending_manager');
   assert.deepEqual(session.team, []);
   const portalCall = calls.find(call => String(call.url).endsWith('/rpc/vacation_portal'));
-  assert.deepEqual(portalCall.body, { p_pin: '2465' });
+  assert.equal(portalCall.body.p_pin, '2465');
   await Checador.vacationRequestCreate('2465', {
     start_date: '2026-12-21',
     end_date: '2026-12-23',
@@ -1530,6 +1557,53 @@ test('la baja nueva pide fecha y un motivo de la lista', () => {
   assert.doesNotMatch(sql, /CREATE OR REPLACE FUNCTION public\.admin_reactivar_empleado/);
   assert.doesNotMatch(sql, /ADD CONSTRAINT/);
   assert.match(read('README-checador.md'), /21_motivo_baja_obligatorio\.sql/);
+});
+
+test('para revisar marca checadas raras sin bloquear', () => {
+  const office = { lat: 19.40095, lng: -99.14935, workplace: 'Oficina' };
+  const rows = [
+    { id: '1', employee_id: EMP_A, employee_name: 'Persona Uno', action: 'checkin', timestamp: '2026-12-01T15:00:00Z', ...office, accuracy: 12 },
+    { id: '2', employee_id: EMP_A, employee_name: 'Persona Uno', action: 'checkout', timestamp: '2026-12-01T23:00:00Z', lat: 19.40095, lng: -99.14935, accuracy: 350, workplace: 'Oficina' },
+    { id: '3', employee_id: EMP_B, employee_name: 'Persona Dos', action: 'checkin', timestamp: '2026-12-02T15:00:00Z', lat: 19.43, lng: -99.13, accuracy: 1800, workplace: 'Remoto' },
+    { id: '4', employee_id: EMP_B, employee_name: 'Persona Dos', action: 'checkout', timestamp: '2026-12-02T15:10:00Z', lat: 20.67, lng: -103.35, accuracy: 20, workplace: 'Remoto' }
+  ];
+  for (let i = 0; i < 4; i++) {
+    rows.push({
+      id: 'r' + i,
+      employee_id: EMP_A,
+      action: 'checkin',
+      timestamp: '2026-12-0' + (i + 3) + 'T15:00:00Z',
+      lat: 19.41,
+      lng: -99.16,
+      accuracy: 15,
+      workplace: 'Remoto'
+    });
+  }
+  for (let i = 0; i < 4; i++) {
+    rows.push({
+      id: 'o' + i,
+      employee_id: EMP_B,
+      action: 'checkin',
+      timestamp: '2026-12-1' + i + 'T15:00:00Z',
+      lat: 19.40095,
+      lng: -99.14935,
+      accuracy: 12,
+      workplace: 'Oficina'
+    });
+  }
+  const flagged = Checador.flagAttendanceForReview(rows);
+  const reasons = flagged.map(item => item.reason + ' · ' + item.count + ' · ' + item.row.id).join('\n');
+  assert.match(reasons, /precisión de la ubicación es amplia\. · 1 · 2/);
+  assert.match(reasons, /muy amplia\. · 1 · 3/);
+  assert.match(reasons, /no es compatible con el tiempo transcurrido\. · 1 · 4/);
+  assert.match(reasons, /misma coordenada se repitió varias veces en el periodo\. · 4 · r3/);
+  assert.equal(flagged.some(item => item.row.id === '1' || String(item.row.id).startsWith('o')), false);
+  assert.equal(flagged.length, 4);
+  assert.match(read('admin-empleados.html'), /Para revisar/);
+  assert.match(read('admin-empleados.html'), /flagAttendanceForReview/);
+  assert.equal(Checador.REVIEW_RULES.lookbackDays, 7);
+  assert.equal(Checador.REVIEW_RULES.officeAccuracyM, 300);
+  assert.equal(Checador.REVIEW_RULES.repeatCount, 4);
 });
 
 test('quien está trabajando se clasifica con el último marcaje ubicado', () => {

@@ -6,7 +6,7 @@ Estas páginas son HTML estático (GitHub Pages):
 
 | Página | Archivo | Para qué |
 | --- | --- | --- |
-| Tablero | `external-check-in-dashboard.html` | Ver asistencia, mapa y CSV |
+| Tablero | `external-check-in-dashboard.html` | Redirige al panel de RH |
 | Admin | `admin-empleados.html` | Registros con mapa, altas y bajas |
 | Kiosko | `kiosk-check-in.html` | Entrada, salida y comida, con ubicación obligatoria. Entrada y salida además piden foto |
 | Vacaciones | `vacaciones.html` | Solicitar vacaciones con PIN, o aprobar las del equipo |
@@ -69,8 +69,9 @@ Los PIN asignados no se republican en este documento. Están en la base y se con
 ## Página de admin
 
 1. Abre `admin-empleados.html`.
-2. Escribe el código de acceso (`nfg-rh` hasta que lo cambies) y pulsa **Entrar**.
+2. Escribe el código de acceso de RH y pulsa **Entrar**. El código no va en estas páginas.
 3. **Historial:** un renglón por persona y día, con entrada, comida, salida, horas, Oficina o Remoto y el estado del día. Cada marcaje con coordenadas tiene un enlace Mapa a Google Maps. Filtros de empleado, fechas, lugar y Bajas / inactivos. La foto se abre al dar clic, con una URL firmada de 60 segundos. En Hoy en vivo, el enlace Mapa abre la ubicación del marcaje que se está mostrando.
+3a. **Para revisar:** un aviso por persona y motivo, con el conteo y la checada más reciente. Cubre precisión muy amplia, Oficina con precisión pobre, un salto incompatible con el tiempo, o la misma coordenada remota repetida varias veces. Cada aviso muestra la foto y el mapa. No bloquea ni cambia el registro. El periodo por defecto es de 7 días y el máximo es de 30.
 3b. **Reportes → Incidencias de nómina:** quincena en pantalla y Excel, una hoja por razón social. Quien se dio de baja solo sale en la quincena de esa fecha.
 4. **Verificar integridad** recorre la cadena de la bitácora y contrasta la huella de las fotos de esa lista. El último hash conviene copiarlo fuera de Supabase.
 5. Para agregar: nombre, PIN de 4 dígitos o **Generar PIN** (no repite los que ya están) y **Agregar**. En la fila también está **Historial** y **Ficha**.
@@ -138,15 +139,16 @@ Conviene verificar seguido, guardar ese hash fuera, y no usar el usuario `postgr
 
 La propuesta está en `sql/05_retencion_fotos_asistencia.sql`. No está activa. Cuando se decida borrar fotos de más de 90 días, primero se listan, después se borran por la API de Storage y al final se limpia `photo_path`. El archivo lo explica. No se programa solo.
 
-## Riesgo de la llave anon
+## Cierre de acceso
 
-El código de la admin solo evita que la pantalla quede abierta de un clic. Está en `checador.js`, el repositorio es público y la llave anon del sitio puede leer y escribir `kiosk_employees` y `kiosk_attendance`, incluidos los PIN, porque el paso 3 no está aplicado. Quien tenga el enlace puede saltarse la pantalla. El bucket de fotos es privado, pero esa misma llave puede pedir una URL firmada de una foto cuya ruta ya esté en un registro.
+Los pasos `sql/22`, `sql/23` y `sql/24` están preparados y no se han corrido en producción. No uses `sql/03` para este cierre.
 
-El paso 15 quita a esa llave el permiso de leer y editar puesto, área, correo, estatus y fecha de baja. Esas columnas solo salen por la función de la ficha, y la función pide el código de la admin. El resto de la fila —nombre, PIN, manager y las checadas— sigue abierto mientras el paso 3 no se corra. El código de la admin viaja en la petición del navegador. No pongas salario, CURP, RFC, NSS, banco ni documentos en esta página. El archivo `sql/02_seed_empleados.sql` también lista los PIN que ya se dieron de alta.
+Orden:
 
-Orden recomendado para quien administra Supabase:
+1. Correr `sql/22_cierre_aditivo.sql`. El panel viejo y el código anterior siguen abriendo.
+2. Publicar el frontend de este cambio.
+3. Justo antes del cierre, como `postgres`, fijar el código nuevo con `kiosk_internal.set_admin_code`. Debe tener al menos 12 caracteres y no se escribe en el repositorio.
+4. Correr `sql/23_cierre_acceso.sql`. Si falta el código nuevo, el archivo aborta. Desde aquí el código anterior deja de valer.
+5. Si hay que volver atrás, correr `sql/24_cierre_reversa.sql`. Reabre el acceso directo y conserva el frontend nuevo y los hashes. No borra checadas ni fotos.
 
-1. No repetir `sql/01` ni `sql/02`.
-2. Si todavía no están, correr en este orden los que falten: `sql/04`, `sql/06`, `sql/07`, `sql/08`, `sql/09`, `sql/10`, `sql/12`, `sql/13`, `sql/14`. El `sql/11` solo hace falta si el `sql/12` no se corrió.
-3. Correr `sql/15_perfil_colaborador.sql` y revisar la consulta del final.
-4. Dejar `sql/03_seguridad_pin_y_admin.sql` para después. Corrérlo ahora cambia el registro del kiosko: la checada nueva tiene que pasar por `register_attendance` con foto. Hasta que se corra, el PIN y el resto de la ficha que no sea puesto, área, correo, estatus o fecha de baja siguen al alcance de la llave pública.
+La lista de empleados ya no muestra los PIN. Al crear o cambiar un PIN, se ve una sola vez.

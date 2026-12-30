@@ -117,6 +117,10 @@ label, .ctrl-label {
 .filters { grid-template-columns: 1.2fr 0.8fr 0.9fr auto; }
 .hist-filters, .nom-filters { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .hist-list { display: none; gap: 12px; }
+.review-list { display: grid; gap: 12px; }
+.review-card { border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--bg); }
+.review-card h3 { margin: 0 0 6px; font-size: 16px; }
+.review-card ul { margin: 8px 0; padding-left: 18px; }
 .hist-card {
   border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--bg);
 }

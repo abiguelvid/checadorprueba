@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nanofactor · Empleados</title>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="checador.css?v=ab89aeac08b3" />
+  <link rel="stylesheet" href="checador.css?v=1f82d2e11efe" />
 </head>
 <body>
 <div class="app">
@@ -15,6 +15,7 @@
   <nav class="nav" id="navMain">
     <button type="button" data-go="vivo" class="on">Hoy en vivo</button>
     <button type="button" data-go="historial">Historial</button>
+    <button type="button" data-go="revisar">Para revisar</button>
     <button type="button" data-go="empleados">Empleados</button>
     <button type="button" data-go="solicitudes">Solicitudes <em id="solCount" hidden></em></button>
     <button type="button" data-go="reportes">Reportes</button>
@@ -189,7 +190,7 @@
           <button class="btn" id="btnAdd" type="submit">Agregar</button>
         </div>
       </form>
-      <div class="note">El PIN aleatorio no repite los que ya están en la lista. Si la base lo rechaza, elige otro.</div>
+      <div class="note">El PIN se muestra una sola vez al crear o al cambiarlo. La lista ya no enseña los PIN existentes. Si la base lo rechaza, genera otro.</div>
       <div class="status-bar" id="appStatus" role="status"></div>
     </div>
 
@@ -209,7 +210,6 @@
       <thead>
         <tr>
           <th>Nombre</th>
-          <th>PIN</th>
           <th>Alta</th>
           <th>Ingreso</th>
           <th>Manager</th>
@@ -280,6 +280,26 @@
             <tbody id="recBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+
+    <div data-view="revisar">
+      <div class="card">
+        <h2>Para revisar</h2>
+        <p class="note">Avisos para mirar con calma. No bloquean la checada ni cambian el registro. Por defecto se ven 7 días. El periodo máximo es de 30 días.</p>
+        <div class="filters hist-filters">
+          <div>
+            <label for="revFrom">Desde (CDMX)</label>
+            <input id="revFrom" type="date" />
+          </div>
+          <div>
+            <label for="revTo">Hasta (CDMX)</label>
+            <input id="revTo" type="date" />
+          </div>
+          <button class="btn" id="revLoad" type="button">Ver avisos</button>
+        </div>
+        <div class="status-bar" id="revStatus" role="status"></div>
+        <div class="hist-list review-list" id="revList"></div>
       </div>
     </div>
 
@@ -456,7 +476,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=42e1e815a6a9"></script>
+<script src="checador.js?v=0db762f01874"></script>
 <script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
@@ -1202,6 +1222,95 @@
     }));
   }
 
+  function reviewRange() {
+    const to = $('revTo').value || Checador.todayCdmx();
+    let from = $('revFrom').value;
+    if (!from) from = shiftYmd(to, 1 - Checador.REVIEW_RULES.lookbackDays);
+    return { from: from, to: to };
+  }
+
+  function shiftYmd(ymd, days) {
+    const parts = String(ymd).split('-').map(Number);
+    const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
+    return date.toISOString().slice(0, 10);
+  }
+
+  function reviewDays(from, to) {
+    const start = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+    const end = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+    return Math.round((end - start) / 86400000) + 1;
+  }
+
+  async function loadReview() {
+    const list = $('revList');
+    if (!list) return;
+    if (!$('revTo').value) $('revTo').value = Checador.todayCdmx();
+    if (!$('revFrom').value) $('revFrom').value = reviewRange().from;
+    const range = reviewRange();
+    if (range.from > range.to) {
+      setStatus($('revStatus'), 'La fecha de inicio no puede ser posterior a la de fin.', 'error');
+      return;
+    }
+    if (reviewDays(range.from, range.to) > Checador.REVIEW_RULES.maxDays) {
+      setStatus($('revStatus'), 'Para revisar admite hasta ' + Checador.REVIEW_RULES.maxDays + ' días. Acorta el periodo.', 'error');
+      return;
+    }
+    setStatus($('revStatus'), 'Buscando avisos…');
+    $('revLoad').disabled = true;
+    list.replaceChildren();
+    try {
+      const rows = await Checador.listRecordsRange('', range.from, range.to) || [];
+      const flagged = Checador.flagAttendanceForReview(rows);
+      if (!flagged.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty';
+        empty.textContent = 'No hay checadas para revisar en ese periodo.';
+        list.appendChild(empty);
+      }
+      flagged.forEach(item => {
+        const row = item.row;
+        const card = document.createElement('article');
+        card.className = 'review-card';
+        const title = document.createElement('h3');
+        title.textContent = (item.employee_name || row.employee_name || 'Empleado');
+        const when = document.createElement('p');
+        when.className = 'note';
+        when.textContent = item.count + (item.count === 1 ? ' checada' : ' checadas')
+          + '. La más reciente: ' + Checador.actionLabel(row.action)
+          + ' · ' + Checador.formatCdmx(row.timestamp)
+          + ' · ' + Checador.workplaceLabel(row);
+        const reasons = document.createElement('ul');
+        const li = document.createElement('li');
+        li.textContent = item.reason;
+        reasons.appendChild(li);
+        const actions = document.createElement('div');
+        actions.className = 'row-actions';
+        const link = mapLink(row);
+        if (link) actions.appendChild(link);
+        if (Checador.isPhotoPath(row.photo_path)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-outline photo-btn';
+          btn.textContent = 'Ver foto';
+          btn.addEventListener('click', () => showPhoto(row, btn));
+          actions.appendChild(btn);
+        } else {
+          const span = document.createElement('span');
+          span.className = 'sin-foto';
+          span.textContent = 'sin foto';
+          actions.appendChild(span);
+        }
+        card.append(title, when, reasons, actions);
+        list.appendChild(card);
+      });
+      setStatus($('revStatus'), flagged.length ? flagged.length + ' aviso(s) para revisar.' : '', flagged.length ? 'ok' : '');
+    } catch (err) {
+      setStatus($('revStatus'), err.message, 'error');
+    } finally {
+      $('revLoad').disabled = false;
+    }
+  }
+
   async function loadRecords() {
     setStatus($('recStatus'), 'Cargando historial…');
     $('recLoad').disabled = true;
@@ -1451,9 +1560,6 @@
         badge.textContent = 'Baja';
         name.appendChild(badge);
       }
-      const pin = document.createElement('td');
-      pin.className = 'pin';
-      pin.textContent = Checador.padPin(row.pin) || '—';
       const alta = document.createElement('td');
       alta.textContent = fmtAlta(row.created_at);
       const ingreso = document.createElement('td');
@@ -1500,13 +1606,18 @@
       hist.className = 'btn btn-outline photo-btn';
       hist.textContent = 'Historial';
       hist.addEventListener('click', () => showHistory('kiosk_employees', row.id, row.name || 'Empleado'));
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'btn btn-outline photo-btn';
+      pinBtn.textContent = 'Nuevo PIN';
+      pinBtn.addEventListener('click', () => assignPin(row));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-danger';
       btn.textContent = 'Borrar';
       btn.addEventListener('click', () => removeEmployee(row));
-      actions.append(ficha, hist, btn);
-      tr.append(name, pin, alta, ingreso, mgr, actions);
+      actions.append(ficha, hist, pinBtn, btn);
+      tr.append(name, alta, ingreso, mgr, actions);
       body.appendChild(tr);
     });
   }
@@ -1560,9 +1671,20 @@
     if (ev.key === 'Enter') enter($('accessCode').value);
   });
 
+  async function assignPin(row) {
+    const pin = Checador.generateUniquePin([]);
+    if (!window.confirm('Se asignará un PIN nuevo a ' + row.name + '. El anterior deja de servir. El PIN nuevo se muestra una sola vez.')) return;
+    try {
+      const saved = await Checador.adminSetPin(accessCode, row.id, pin);
+      setStatus($('appStatus'), 'PIN nuevo de ' + row.name + ': ' + Checador.padPin(saved || pin) + '. Anótalo ahora; la lista no lo vuelve a mostrar.', 'ok');
+    } catch (err) {
+      setStatus($('appStatus'), err.message, 'error');
+    }
+  }
+
   $('btnPin').addEventListener('click', () => {
     try {
-      const pin = Checador.generateUniquePin(employees.map(row => row.pin));
+      const pin = Checador.generateUniquePin([]);
       $('empPin').value = pin;
       $('empPin').focus();
       setStatus($('appStatus'), 'PIN generado: ' + pin + '. Revísalo antes de agregar.', 'ok');
@@ -1598,6 +1720,7 @@
   $('empBajas').addEventListener('change', render);
   $('recBajas').addEventListener('change', () => { fillRecordEmployees(); loadRecords(); });
   $('recLoad').addEventListener('click', loadRecords);
+  $('revLoad').addEventListener('click', loadReview);
   $('recPlace').addEventListener('change', () => loadRecords());
   $('nomLoad').addEventListener('click', loadPayroll);
   $('nomXlsx').addEventListener('click', downloadPayroll);
@@ -1988,10 +2111,11 @@
   function showView(name) {
     document.querySelectorAll('[data-view]').forEach(el => el.classList.toggle('show', el.getAttribute('data-view') === name));
     document.querySelectorAll('#navMain button').forEach(btn => btn.classList.toggle('on', btn.getAttribute('data-go') === name));
-    const titles = { vivo: 'Quién está en planta', historial: 'Historial', empleados: 'Empleados', solicitudes: 'Solicitudes', reportes: 'Reportes', alertas: 'Alertas' };
+    const titles = { vivo: 'Quién está en planta', historial: 'Historial', revisar: 'Para revisar', empleados: 'Empleados', solicitudes: 'Solicitudes', reportes: 'Reportes', alertas: 'Alertas' };
     $('panelTitle').textContent = titles[name] || 'Recursos Humanos';
     $('liveTag').hidden = name !== 'vivo';
     if (name === 'historial') loadRecords();
+    if (name === 'revisar') loadReview();
     if (name === 'reportes' && !lastPayroll) loadPayroll();
   }
 

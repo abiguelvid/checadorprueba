@@ -59,7 +59,7 @@
     </div>
   </div>
 
-<script src="checador.js?v=42e1e815a6a9"></script>
+<script src="checador.js?v=0db762f01874"></script>
 <script>
   const $ = id => document.getElementById(id);
   let busy = false;
@@ -465,7 +465,12 @@
         return;
       }
       showStatus('', '', 'Guardando…');
-      const photoPath = Checador.attendancePhotoPath(found.id);
+      let photoPath = Checador.attendancePhotoPath(found.id);
+      try {
+        photoPath = await Checador.prepareAttendancePhoto(pin);
+      } catch (err) {
+        if (!Checador.isMissingFunction(err)) throw err;
+      }
       const photoSha256 = await Checador.sha256Hex(blob);
       await Checador.uploadAttendancePhoto(photoPath, blob);
       const row = await Checador.registerAttendance({ pin, action, location, photoPath, photoSha256 });
