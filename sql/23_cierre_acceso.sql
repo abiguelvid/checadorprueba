@@ -172,4 +172,22 @@ CREATE POLICY attendance_photos_sign
 -- kiosk_workplace_label sigue disponible porque la vista etiquetada lo usa
 -- con el dueño de la vista, no con la llave pública.
 
+CREATE OR REPLACE FUNCTION public.kiosk_approved_for_employee(p_employee_id uuid, p_from date, p_to date)
+RETURNS TABLE (employee_id uuid, start_date date, end_date date)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT v.employee_id, v.start_date, v.end_date
+  FROM public.kiosk_approved_vacations v
+  WHERE v.employee_id = p_employee_id
+    AND v.start_date <= p_to
+    AND v.end_date >= p_from
+  LIMIT 1000;
+$$;
+
+REVOKE ALL ON FUNCTION public.kiosk_approved_for_employee(uuid, date, date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.kiosk_approved_for_employee(uuid, date, date) TO anon, authenticated;
+
 NOTIFY pgrst, 'reload schema';

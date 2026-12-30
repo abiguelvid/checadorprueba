@@ -2051,13 +2051,22 @@
       const holidays = await request(holidayPath) || [];
       let vacations = [];
       if (employeeId) {
-        vacations = await request(
-          'kiosk_approved_vacations?select=employee_id,start_date,end_date'
-          + '&employee_id=eq.' + employeeId
-          + '&start_date=lte.' + to
-          + '&end_date=gte.' + from
-          + '&limit=1000'
-        ) || [];
+        try {
+          vacations = await rpc('kiosk_approved_for_employee', {
+            p_employee_id: employeeId,
+            p_from: from,
+            p_to: to
+          }) || [];
+        } catch (err) {
+          if (!isMissingFunction(err)) throw err;
+          vacations = await request(
+            'kiosk_approved_vacations?select=employee_id,start_date,end_date'
+            + '&employee_id=eq.' + employeeId
+            + '&start_date=lte.' + to
+            + '&end_date=gte.' + from
+            + '&limit=1000'
+          ) || [];
+        }
       }
       return { available: true, holidays: holidays, vacations: vacations };
     } catch (err) {
