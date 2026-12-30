@@ -1487,3 +1487,46 @@ test('los SQL 17, 18 y 19 no se ejecutaron solos y no borran historial', () => {
   assert.match(read('admin-empleados.html'), /Dar de baja/);
   assert.match(read('admin-empleados.html'), /Mostrar inactivos/);
 });
+
+test('la baja nueva pide fecha y un motivo de la lista', () => {
+  assert.equal(Checador.normalizeMotivoBaja('Renuncia voluntaria'), 'Renuncia voluntaria');
+  assert.equal(Checador.normalizeMotivoBaja('Desvinculación'), 'Desvinculación');
+  assert.equal(Checador.normalizeMotivoBaja('Finalización de periodo de prueba'), 'Finalización de periodo de prueba');
+  assert.equal(Checador.normalizeMotivoBaja('Otro: cambio de ciudad'), 'Otro: cambio de ciudad');
+  assert.throws(() => Checador.normalizeMotivoBaja(''), /Elige el motivo/);
+  assert.throws(() => Checador.normalizeMotivoBaja('Otro'), /Escribe el motivo/);
+  assert.throws(() => Checador.normalizeMotivoBaja('Motivo libre'), /tiene que ser/);
+  const html = read('admin-empleados.html');
+  assert.match(html, /Renuncia voluntaria/);
+  assert.match(html, /Desvinculación/);
+  assert.match(html, /Finalización de periodo de prueba/);
+  assert.match(html, /bajaMotivoOtro/);
+  assert.match(html, /Elige la fecha de baja/);
+  const sql = read('sql/21_motivo_baja_obligatorio.sql');
+  assert.match(sql, /NO se ejecutó contra la base/);
+  assert.match(sql, /admin_dar_de_baja\(text,uuid,date,text\)/);
+  assert.match(sql, /Elige el motivo de la baja/);
+  assert.match(sql, /No cambia bajas que ya existen/);
+  assert.doesNotMatch(sql, /CREATE OR REPLACE FUNCTION public\.admin_reactivar_empleado/);
+  assert.doesNotMatch(sql, /ADD CONSTRAINT/);
+  assert.match(read('README-checador.md'), /21_motivo_baja_obligatorio\.sql/);
+});
+
+test('quien está trabajando se clasifica con el último marcaje ubicado', () => {
+  const office = { lat: 19.40095, lng: -99.14935 };
+  const remote = { lat: 19.4326, lng: -99.1332 };
+  assert.equal(Checador.workplaceForDay([
+    { action: 'checkin', timestamp: '2026-12-30T15:00:00Z', ...office },
+    { action: 'lunch_out', timestamp: '2026-12-30T19:00:00Z' }
+  ]), 'Oficina');
+  assert.equal(Checador.workplaceForDay([
+    { action: 'checkin', timestamp: '2026-12-30T15:00:00Z', ...office },
+    { action: 'lunch_in', timestamp: '2026-12-30T20:00:00Z', ...remote }
+  ]), 'Remoto');
+  assert.equal(Checador.workplaceForDay([
+    { action: 'checkin', timestamp: '2026-12-30T15:00:00Z' }
+  ]), 'Sin ubicación');
+  assert.match(read('admin-empleados.html'), /Trabajando · /);
+  assert.match(read('admin-empleados.html'), /Sin ubicación/);
+  assert.match(read('admin-empleados.html'), /workplaceForDay/);
+});
