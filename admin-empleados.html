@@ -14,13 +14,14 @@
   <div class="grp">Operación</div>
   <nav class="nav" id="navMain">
     <button type="button" data-go="vivo" class="on">Hoy en vivo</button>
+    <button type="button" data-go="historial">Historial</button>
     <button type="button" data-go="empleados">Empleados</button>
     <button type="button" data-go="solicitudes">Solicitudes <em id="solCount" hidden></em></button>
+    <button type="button" data-go="reportes">Reportes</button>
     <button type="button" data-go="alertas">Alertas <em id="alertCount" hidden></em></button>
   </nav>
   <div class="grp">Próximamente</div>
   <nav class="nav">
-    <button type="button" class="soon" id="soonReportes">Reportes</button>
     <button type="button" class="soon" id="soonConfig">Configuración</button>
   </nav>
 </aside>
@@ -56,49 +57,9 @@
       <p class="note">No se marca retardo: todavía no hay horario de entrada. El archivo sql/16 queda listo por si RH quiere cargarlo solo para Operaciones y producción.</p>
     </div>
     <div class="card section">
-      <h2>Registros</h2>
-      <div class="filters">
-        <div>
-          <label for="recEmp">Empleado</label>
-          <select id="recEmp"></select>
-        </div>
-        <div>
-          <label for="recDate">Fecha (CDMX)</label>
-          <input id="recDate" type="date" />
-        </div>
-        <div>
-          <label for="recAction">Acción</label>
-          <select id="recAction">
-            <option value="">Todas</option>
-            <option value="checkin">Entrada</option>
-            <option value="lunch_out">Salida a comer</option>
-            <option value="lunch_in">Regreso de comer</option>
-            <option value="checkout">Salida</option>
-          </select>
-        </div>
-        <button class="btn" id="recLoad" type="button">Ver</button>
-      </div>
-      <div class="audit-bar">
-        <button class="btn btn-outline" id="btnAudit" type="button">Verificar integridad</button>
-      </div>
-      <div class="status-bar" id="auditStatus" role="status"></div>
-      <div class="note">La foto se abre con un enlace firmado que dura un minuto. El bucket es privado: el enlace deja de servir cuando vence. Historial muestra los cambios de ese registro. Verificar integridad recorre la cadena de hashes y contrasta las fotos de esta lista.</div>
-      <div class="status-bar" id="recStatus" role="status"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Fecha y hora</th>
-              <th>Empleado</th>
-              <th>Acción</th>
-              <th>Ubicación</th>
-              <th>Foto</th>
-              <th>Cambios</th>
-            </tr>
-          </thead>
-          <tbody id="recBody"></tbody>
-        </table>
-      </div>
+      <h2>Registros de hoy</h2>
+      <p class="note">El historial por día, con entrada, comida, salida y Oficina o Remoto, está en Historial.</p>
+      <button class="btn" type="button" data-go="historial">Abrir historial</button>
     </div>
     </div>
 
@@ -237,6 +198,10 @@
         <label for="filter">Buscar</label>
         <input id="filter" type="search" placeholder="Nombre" />
       </div>
+      <label class="note" for="empBajas">
+        <input id="empBajas" type="checkbox" />
+        Mostrar inactivos
+      </label>
       <button class="btn btn-outline" id="btnLogout" type="button">Cerrar sesión</button>
     </div>
 
@@ -254,6 +219,103 @@
       <tbody id="empBody"></tbody>
     </table>
     </div>
+    <div data-view="historial">
+      <div class="card">
+        <h2>Historial por día</h2>
+        <p class="note">Un renglón por persona y fecha. Oficina es Caleta 520, Narvarte, en un radio de 100 m. Fuera de ese radio es Remoto. El retardo solo aparece en Operaciones o producción cuando ya hay hora de entrada.</p>
+        <div class="filters hist-filters">
+          <div>
+            <label for="recEmp">Empleado</label>
+            <select id="recEmp"></select>
+          </div>
+          <div>
+            <label for="recFrom">Desde (CDMX)</label>
+            <input id="recFrom" type="date" />
+          </div>
+          <div>
+            <label for="recTo">Hasta (CDMX)</label>
+            <input id="recTo" type="date" />
+          </div>
+          <div>
+            <label for="recPlace">Oficina / Remoto</label>
+            <select id="recPlace">
+              <option value="">Todos</option>
+              <option value="Oficina">Oficina</option>
+              <option value="Remoto">Remoto</option>
+              <option value="Sin ubicación">Sin ubicación</option>
+            </select>
+          </div>
+          <div>
+            <label for="recBajas">Personas</label>
+            <select id="recBajas">
+              <option value="activos">Solo activas</option>
+              <option value="bajas">Bajas / inactivos</option>
+              <option value="todas">Mostrar inactivos</option>
+            </select>
+          </div>
+          <button class="btn" id="recLoad" type="button">Ver historial</button>
+        </div>
+        <div class="audit-bar">
+          <button class="btn btn-outline" id="btnAudit" type="button">Verificar integridad</button>
+        </div>
+        <div class="status-bar" id="auditStatus" role="status"></div>
+        <div class="note">La foto se abre al dar clic, con un enlace firmado de un minuto. Verificar integridad recorre la cadena de hashes y contrasta las fotos de esta lista.</div>
+        <div class="status-bar" id="recStatus" role="status"></div>
+        <div class="hist-list" id="histList"></div>
+        <div class="table-wrap hist-table-wrap">
+          <table class="hist-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Empleado</th>
+                <th>Entrada</th>
+                <th>Comida</th>
+                <th>Salida</th>
+                <th>Horas</th>
+                <th>Lugar</th>
+                <th>Estado</th>
+                <th>Foto</th>
+              </tr>
+            </thead>
+            <tbody id="recBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div data-view="reportes">
+      <div class="card">
+        <h2>Reportes</h2>
+        <p class="note">El calendario y el CSV de asistencia siguen en el <a href="external-check-in-dashboard.html">tablero</a>. Ese CSV ahora incluye Oficina, Remoto o Sin ubicación.</p>
+      </div>
+      <div class="card section">
+        <h2>Incidencias de nómina</h2>
+        <p class="note">Una hoja por razón social, con la misma distribución que usa RH. Sueldo, incapacidades, prima dominical, Infonavit y Fonacot quedan vacíos para llenarlos a mano. Quien se dio de baja solo sale en la quincena de esa fecha: los días posteriores van en BAJA, para el finiquito. Desde la quincena siguiente ya no aparece. F/J no se calcula solo: si RH cambia una F a F/J en el Excel, las faltas se recalculan.</p>
+        <div class="filters nom-filters">
+          <div>
+            <label for="nomYear">Año</label>
+            <input id="nomYear" type="number" min="2000" max="2100" step="1" />
+          </div>
+          <div>
+            <label for="nomMonth">Mes</label>
+            <select id="nomMonth"></select>
+          </div>
+          <div>
+            <label for="nomHalf">Quincena</label>
+            <select id="nomHalf">
+              <option value="1">1ra (días 1–15)</option>
+              <option value="2">2da (16–fin de mes)</option>
+            </select>
+          </div>
+          <button class="btn" id="nomLoad" type="button">Ver en pantalla</button>
+          <button class="btn btn-outline" id="nomXlsx" type="button">Descargar Excel</button>
+        </div>
+        <div class="status-bar" id="nomStatus" role="status"></div>
+        <div class="note" id="nomHint"></div>
+        <div id="nomSheets"></div>
+      </div>
+    </div>
+
     <div data-view="alertas" id="alertasView">
       <div class="card">
         <h2>Por revisar</h2>
@@ -283,6 +345,12 @@
           <input id="perfilArea" type="text" maxlength="80" autocomplete="off" />
         </div>
         <div class="span-2">
+          <label for="perfilRazon">Razón social</label>
+          <select id="perfilRazon">
+            <option value="">Sin razón social</option>
+          </select>
+        </div>
+        <div class="span-2">
           <label for="perfilCorreo">Correo de trabajo</label>
           <input id="perfilCorreo" type="email" maxlength="120" autocomplete="off" inputmode="email" />
         </div>
@@ -296,14 +364,11 @@
         </div>
         <div>
           <label for="perfilEstatus">Estatus</label>
-          <select id="perfilEstatus">
-            <option value="activo">Activo</option>
-            <option value="baja">Baja</option>
-          </select>
+          <input id="perfilEstatus" type="text" readonly />
         </div>
         <div>
           <label for="perfilBaja">Fecha de baja</label>
-          <input id="perfilBaja" type="date" />
+          <input id="perfilBaja" type="date" readonly />
         </div>
       </div>
       <div class="row-actions" style="margin-top:14px">
@@ -311,6 +376,25 @@
         <button class="btn btn-outline" id="perfilClose" type="button">Cerrar</button>
       </div>
     </form>
+    <div class="profile-block" id="bajaBox">
+      <h3 class="subhead">Baja y reingreso</h3>
+      <p class="note">Dar de baja no borra marcajes, fotos, vacaciones ni la ficha. El PIN deja de checar y de entrar a Mi espacio. Se puede reactivar después.</p>
+      <div class="profile-grid" id="bajaForm">
+        <div>
+          <label for="bajaFecha">Fecha de baja</label>
+          <input id="bajaFecha" type="date" />
+        </div>
+        <div>
+          <label for="bajaMotivo">Motivo (opcional)</label>
+          <input id="bajaMotivo" type="text" maxlength="280" autocomplete="off" />
+        </div>
+      </div>
+      <p class="note" id="bajaMotivoVista"></p>
+      <div class="row-actions" style="margin-top:10px">
+        <button class="btn btn-danger" id="btnDarBaja" type="button">Dar de baja</button>
+        <button class="btn" id="btnReactivar" type="button" hidden>Reactivar</button>
+      </div>
+    </div>
     <div class="status-bar" id="perfilStatus" role="status"></div>
     <div class="profile-block">
       <h3 class="subhead">Antigüedad</h3>
@@ -362,12 +446,14 @@
   </div>
 </div>
 
-<script src="checador.js?v=c9ced0da3f3b"></script>
+<script src="checador.js?v=cb3e298f01f5"></script>
+<script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
   let accessCode = '';
   let employees = [];
   let lastRecords = [];
+  let lastDays = [];
   let holidays = [];
   let vacations = [];
   let diasReady = false;
@@ -377,6 +463,14 @@
   let hireDateOf = {};
   let statusOf = {};
   let areaOf = {};
+  let bajaOf = {};
+  let horaOf = {};
+  let razonOf = {};
+  let motivoOf = {};
+  let puestoOf = {};
+  let payrollPeople = [];
+  let payrollReady = false;
+  let lastPayroll = null;
   let profileId = null;
 
   function setStatus(el, msg, type) {
@@ -405,13 +499,14 @@
     employees
       .slice()
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
+      .filter(row => historyShows(row.id))
       .forEach(row => {
         const opt = document.createElement('option');
         opt.value = row.id;
-        opt.textContent = row.name;
+        opt.textContent = statusOf[row.id] === 'baja' ? row.name + ' · Baja' : row.name;
         sel.appendChild(opt);
       });
-    if (current && employees.some(row => row.id === current)) sel.value = current;
+    if (current && [...sel.options].some(opt => opt.value === current)) sel.value = current;
     fillVacationEmployees();
   }
 
@@ -441,6 +536,7 @@
       employees
         .slice()
         .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
+        .filter(row => keepAll || statusOf[row.id] !== 'baja')
         .forEach(row => {
           const opt = document.createElement('option');
           opt.value = row.id;
@@ -557,6 +653,12 @@
       state.textContent = Checador.vacationStatusLabel(row.status);
       if (row.manager_reason) state.textContent += ' · manager: ' + row.manager_reason;
       if (row.hr_reason && row.source === 'solicitud') state.textContent += ' · RH: ' + row.hr_reason;
+      if (row.hr_skip_manager) {
+        state.textContent += ' · RH aprobó sin pasar por el manager';
+        if (row.hr_actor) state.textContent += ' (' + row.hr_actor;
+        if (row.hr_decided_at) state.textContent += ', ' + Checador.formatCdmx(row.hr_decided_at);
+        if (row.hr_actor) state.textContent += ')';
+      }
       if (row.source === 'rh_directa') state.textContent += ' · carga directa';
       const actions = document.createElement('td');
       actions.className = 'row-actions';
@@ -567,6 +669,14 @@
         ok.textContent = 'Aprobar';
         ok.addEventListener('click', () => decideVacation(row, 'approved'));
         actions.appendChild(ok);
+      }
+      if (row.status === 'pending_manager') {
+        const skip = document.createElement('button');
+        skip.type = 'button';
+        skip.className = 'btn btn-outline photo-btn';
+        skip.textContent = 'Aprobar directo';
+        skip.addEventListener('click', () => decideVacation(row, 'approved', true));
+        actions.appendChild(skip);
       }
       if (row.status === 'pending_manager' || row.status === 'pending_hr') {
         const no = document.createElement('button');
@@ -640,7 +750,10 @@
         hireDateOf[row.id] = row.fecha_ingreso ? String(row.fecha_ingreso).slice(0, 10) : '';
         statusOf[row.id] = row.estatus || '';
         areaOf[row.id] = row.area || '';
+        bajaOf[row.id] = row.fecha_baja ? String(row.fecha_baja).slice(0, 10) : '';
+        puestoOf[row.id] = row.puesto || '';
       });
+      await loadPayrollPeople();
       render();
       diasReady = true;
       $('diasSchema').hidden = true;
@@ -729,13 +842,17 @@
     }
   }
 
-  async function decideVacation(row, decision) {
+  async function decideVacation(row, decision, skipManager) {
     const who = row.employee_name || employeeName(row.employee_id);
     let reason = '';
     if (decision === 'rejected') {
       const typed = window.prompt('Motivo del rechazo para ' + who + ' (opcional). Cancelar no rechaza la solicitud.');
       if (typed === null) return;
       reason = typed;
+    } else if (skipManager) {
+      if (!window.confirm('¿Aprobar sin esperar al manager el permiso de ' + who + '? Queda aprobado por RH, con las mismas reglas de saldo. El manager ya no podrá decidir esta solicitud.')) {
+        return;
+      }
     } else if (!window.confirm('¿Aprobar las vacaciones de ' + who + '? Desde ese momento cuentan en el tablero.')) {
       return;
     }
@@ -796,73 +913,114 @@
     }
   }
 
-  function renderRecords(rows) {
-    if (rows) lastRecords = rows;
-    const actionFilter = $('recAction') ? $('recAction').value : '';
-    const shown = (lastRecords || []).filter(row => !actionFilter || row.action === actionFilter);
+  function placePill(label) {
+    const span = document.createElement('span');
+    span.className = 'pill ' + Checador.workplaceClass(label);
+    span.textContent = label || 'Sin ubicación';
+    return span;
+  }
+
+  function punchTime(row) {
+    return row ? Checador.formatCdmxTime(row.timestamp) : '—';
+  }
+
+  function photoButtons(day) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-actions';
+    (day.punches || []).forEach(row => {
+      if (!Checador.isPhotoPath(row.photo_path)) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-outline photo-btn';
+      btn.textContent = Checador.actionLabel(row.action);
+      btn.addEventListener('click', () => showPhoto(row, btn));
+      wrap.appendChild(btn);
+    });
+    if (!wrap.childNodes.length) {
+      const span = document.createElement('span');
+      span.className = 'sin-foto';
+      span.textContent = 'sin foto';
+      wrap.appendChild(span);
+    }
+    return wrap;
+  }
+
+  function renderRecords(days) {
+    if (days) lastDays = days;
     const body = $('recBody');
+    const list = $('histList');
     body.replaceChildren();
+    list.replaceChildren();
+    const shown = lastDays || [];
     if (!shown.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 6;
+      td.colSpan = 9;
       td.className = 'empty';
-      td.textContent = actionFilter
-        ? 'No hay registros de esa acción en esa fecha.'
-        : 'No hay registros en esa fecha.';
+      td.textContent = 'No hay días en ese rango con esos filtros.';
       tr.appendChild(td);
       body.appendChild(tr);
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = td.textContent;
+      list.appendChild(empty);
       return;
     }
-    shown.forEach(row => {
+    shown.forEach(day => {
       const tr = document.createElement('tr');
-      const when = document.createElement('td');
-      when.textContent = Checador.formatCdmx(row.timestamp);
+      const fecha = document.createElement('td');
+      fecha.textContent = Checador.formatYmd(day.ymd);
       const who = document.createElement('td');
-      who.textContent = row.employee_name || '—';
-      const action = document.createElement('td');
-      action.textContent = Checador.actionLabel(row.action);
-      const where = document.createElement('td');
-      const coords = Checador.readCoords(row);
-      const url = coords && Checador.mapsUrl(coords.lat, coords.lng);
-      if (url) {
-        const link = document.createElement('a');
-        link.className = 'map-link';
-        link.href = url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        const acc = coords.accuracy == null ? '' : ' (±' + Math.round(coords.accuracy) + ' m)';
-        link.textContent = 'Google Maps' + acc;
-        where.appendChild(link);
-      } else {
-        const span = document.createElement('span');
-        span.className = 'sin-ubicacion';
-        span.textContent = 'sin ubicación';
-        where.appendChild(span);
+      who.textContent = day.employee_name || '—';
+      const entrada = document.createElement('td');
+      entrada.textContent = punchTime(day.checkin);
+      const comida = document.createElement('td');
+      comida.textContent = day.lunch_out || day.lunch_in
+        ? punchTime(day.lunch_out) + ' / ' + punchTime(day.lunch_in)
+        : '—';
+      const salida = document.createElement('td');
+      salida.textContent = punchTime(day.checkout);
+      const horas = document.createElement('td');
+      horas.textContent = day.hours || '—';
+      const lugar = document.createElement('td');
+      if (day.workplace_in) lugar.appendChild(placePill(day.workplace_in));
+      if (day.workplace_out && day.workplace_out !== day.workplace_in) {
+        lugar.appendChild(document.createTextNode(' '));
+        lugar.appendChild(placePill(day.workplace_out));
       }
-      const photo = document.createElement('td');
-      if (Checador.isPhotoPath(row.photo_path)) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn btn-outline photo-btn';
-        btn.textContent = 'Ver foto';
-        btn.addEventListener('click', () => showPhoto(row, btn));
-        photo.appendChild(btn);
-      } else {
-        const span = document.createElement('span');
-        span.className = 'sin-foto';
-        span.textContent = 'sin foto';
-        photo.appendChild(span);
-      }
-      const changes = document.createElement('td');
-      const hist = document.createElement('button');
-      hist.type = 'button';
-      hist.className = 'btn btn-outline photo-btn';
-      hist.textContent = 'Historial';
-      hist.addEventListener('click', () => showHistory('kiosk_attendance', row.id, (row.employee_name || 'Registro') + ' · ' + Checador.formatCdmx(row.timestamp)));
-      changes.appendChild(hist);
-      tr.append(when, who, action, where, photo, changes);
+      if (!day.workplace_in && !day.workplace_out) lugar.textContent = '—';
+      const estado = document.createElement('td');
+      const pill = document.createElement('span');
+      pill.className = 'pill ' + (day.statusKind || 'hol');
+      pill.textContent = day.status;
+      estado.appendChild(pill);
+      const foto = document.createElement('td');
+      foto.appendChild(photoButtons(day));
+      tr.append(fecha, who, entrada, comida, salida, horas, lugar, estado, foto);
       body.appendChild(tr);
+
+      const card = document.createElement('article');
+      card.className = 'hist-card';
+      const head = document.createElement('div');
+      head.className = 'hist-card-head';
+      const title = document.createElement('strong');
+      title.textContent = (day.employee_name || 'Empleado') + ' · ' + Checador.formatYmd(day.ymd);
+      head.append(title, pill.cloneNode(true));
+      const facts = document.createElement('dl');
+      facts.className = 'facts';
+      [['Entrada', punchTime(day.checkin)], ['Comida', comida.textContent], ['Salida', punchTime(day.checkout)], ['Horas', day.hours || '—']].forEach(pair => {
+        const dt = document.createElement('dt');
+        dt.textContent = pair[0];
+        const dd = document.createElement('dd');
+        dd.textContent = pair[1];
+        facts.append(dt, dd);
+      });
+      const places = document.createElement('div');
+      places.className = 'row-actions';
+      if (day.workplace_in) places.appendChild(placePill('Entrada: ' + day.workplace_in));
+      if (day.workplace_out) places.appendChild(placePill('Salida: ' + day.workplace_out));
+      card.append(head, facts, places, photoButtons(day));
+      list.appendChild(card);
     });
   }
 
@@ -970,19 +1128,235 @@
     }
   }
 
+  function historyShows(id) {
+    const mode = $('recBajas') ? $('recBajas').value : 'activos';
+    const baja = statusOf[id] === 'baja';
+    if (mode === 'bajas') return baja;
+    if (mode === 'todas') return true;
+    return !baja;
+  }
+
+  function historyPeople() {
+    return employees.filter(row => historyShows(row.id)).map(row => ({
+      id: row.id,
+      name: row.name,
+      area: areaOf[row.id] || row.area || '',
+      fecha_ingreso: hireDateOf[row.id] || '',
+      estatus: statusOf[row.id] || 'activo',
+      fecha_baja: bajaOf[row.id] || '',
+      hora_entrada: horaOf[row.id] || ''
+    }));
+  }
+
   async function loadRecords() {
-    setStatus($('recStatus'), 'Cargando registros…');
+    setStatus($('recStatus'), 'Cargando historial…');
     $('recLoad').disabled = true;
     try {
-      const rows = await Checador.listRecords($('recEmp').value, $('recDate').value);
-      renderRecords(rows);
-      const extra = rows.length === 500 ? ' Se muestran los 500 más recientes.' : '';
-      setStatus($('recStatus'), rows.length + ' registros.' + extra, 'ok');
+      const from = $('recFrom').value;
+      const to = $('recTo').value;
+      const rows = await Checador.listRecordsRange($('recEmp').value, from, to);
+      lastRecords = rows;
+      const days = Checador.buildDayHistory({
+        people: historyPeople(),
+        punches: rows,
+        holidays: holidays,
+        vacations: vacations,
+        fromYmd: from,
+        toYmd: to,
+        todayYmd: Checador.todayCdmx(),
+        employeeId: $('recEmp').value,
+        workplace: $('recPlace').value
+      });
+      renderRecords(days);
+      setStatus($('recStatus'), days.length + ' días · ' + rows.length + ' marcajes.', 'ok');
     } catch (err) {
       setStatus($('recStatus'), err.message, 'error');
     } finally {
       $('recLoad').disabled = false;
     }
+  }
+
+  function fillRazonSelect(selected) {
+    const sel = $('perfilRazon');
+    sel.replaceChildren();
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Sin razón social';
+    sel.appendChild(none);
+    Checador.RAZONES_SOCIALES.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      sel.appendChild(opt);
+    });
+    sel.value = selected && Checador.RAZONES_SOCIALES.indexOf(selected) >= 0 ? selected : '';
+  }
+
+  async function loadPayrollPeople() {
+    try {
+      payrollPeople = await Checador.adminListPayrollPeople(accessCode) || [];
+      payrollReady = true;
+      payrollPeople.forEach(row => {
+        if (row.hora_entrada) horaOf[row.id] = row.hora_entrada;
+        if (row.fecha_baja) bajaOf[row.id] = String(row.fecha_baja).slice(0, 10);
+        razonOf[row.id] = row.razon_social || '';
+        if (row.puesto) puestoOf[row.id] = row.puesto;
+      });
+    } catch (err) {
+      payrollPeople = [];
+      payrollReady = false;
+      if (!Checador.isPayrollSchemaError(err)) throw err;
+    }
+  }
+
+  function fillNominaMonths() {
+    const sel = $('nomMonth');
+    if (sel.options.length) return;
+    ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'].forEach((name, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i + 1);
+      opt.textContent = name;
+      sel.appendChild(opt);
+    });
+    const today = Checador.todayCdmx();
+    $('nomYear').value = today.slice(0, 4);
+    sel.value = String(Number(today.slice(5, 7)));
+    $('nomHalf').value = Number(today.slice(8, 10)) <= 15 ? '1' : '2';
+  }
+
+  function payrollPeopleForReport() {
+    if (payrollReady && payrollPeople.length) return payrollPeople;
+    return employees.map(row => ({
+      id: row.id,
+      name: row.name,
+      puesto: puestoOf[row.id] || '',
+      area: areaOf[row.id] || '',
+      fecha_ingreso: hireDateOf[row.id] || '',
+      estatus: statusOf[row.id] || 'activo',
+      fecha_baja: bajaOf[row.id] || '',
+      razon_social: razonOf[row.id] || ''
+    }));
+  }
+
+  function renderPayroll(report) {
+    lastPayroll = report;
+    const wrap = $('nomSheets');
+    wrap.replaceChildren();
+    report.sheets.forEach(sheet => {
+      const card = document.createElement('div');
+      card.className = 'nom-sheet';
+      const title = document.createElement('h3');
+      title.textContent = sheet.title;
+      const razon = document.createElement('p');
+      razon.className = 'nom-razon';
+      razon.textContent = sheet.razon;
+      card.append(title, razon);
+      if (sheet.asimilados) {
+        const note = document.createElement('p');
+        note.className = 'note';
+        note.textContent = 'Hoja de asimilados. El checador marca los mismos códigos. RH confirma si esta razón social usa otra regla.';
+        card.appendChild(note);
+      }
+      const tableWrap = document.createElement('div');
+      tableWrap.className = 'table-wrap';
+      const table = document.createElement('table');
+      table.className = 'nom-table';
+      const thead = document.createElement('thead');
+      const group = document.createElement('tr');
+      [['DATOS EMPLEADO', 6], ['DÍAS', sheet.days.length], ['PERCEPCIONES', 11], ['DESCUENTOS', 2], ['OBSERVACIONES', 1]].forEach(pair => {
+        const th = document.createElement('th');
+        th.colSpan = pair[1];
+        th.textContent = pair[0];
+        group.appendChild(th);
+      });
+      const heads = document.createElement('tr');
+      ['No.', 'FECHA DE INGRESO', 'ID', 'NOMBRE COMPLETO', 'PUESTO', 'SUELDO CONTRATADO']
+        .concat(sheet.days.map(String))
+        .concat(['ASISTENCIAS', 'DESCANSO', 'VACACIONES', 'R. TRABAJO', 'E. GENERAL', 'FALTAS', 'BAJA', 'TOTAL DE DIAS LABORADOS', 'TOTAL DE DIAS', 'PRIMA DOMINICAL', 'DIA FESTIVO', 'CREDITO INFONAVIT', 'CREDITO FONACOT', 'OBSERVACIONES'])
+        .forEach(text => {
+          const th = document.createElement('th');
+          th.textContent = text;
+          heads.appendChild(th);
+        });
+      thead.append(group, heads);
+      const tbody = document.createElement('tbody');
+      sheet.rows.forEach(person => {
+        const tr = document.createElement('tr');
+        const counts = { A: 0, D: 0, V: 0, F: 0, FE: 0 };
+        person.codes.forEach(code => {
+          if (code === 'F/J') counts.F += 1;
+          else if (counts[code] != null) counts[code] += 1;
+        });
+        [person.no, person.fecha_ingreso, person.id, person.nombre, person.puesto, ''].forEach(value => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.appendChild(td);
+        });
+        person.codes.forEach(code => {
+          const td = document.createElement('td');
+          td.className = 'code code-' + String(code || 'x').replace('/', '');
+          td.textContent = code;
+          tr.appendChild(td);
+        });
+        [counts.A, counts.D, counts.V, '', '', counts.F, person.baja_dias === '' ? '' : person.baja_dias, counts.A, sheet.days.length, '', counts.FE, '', '', person.observaciones].forEach(value => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.append(thead, tbody);
+      tableWrap.appendChild(table);
+      card.appendChild(tableWrap);
+      wrap.appendChild(card);
+    });
+  }
+
+  async function loadPayroll() {
+    fillNominaMonths();
+    setStatus($('nomStatus'), 'Armando incidencias…');
+    $('nomLoad').disabled = true;
+    try {
+      await loadPayrollPeople();
+      const year = Number($('nomYear').value);
+      const month = Number($('nomMonth').value);
+      const half = Number($('nomHalf').value);
+      const range = Nomina.quincenaRange(year, month, half);
+      const punches = await Checador.listRecordsRange('', range.fromYmd, range.toYmd);
+      const report = Nomina.buildPayrollReport({
+        year: year,
+        month: month,
+        half: half,
+        todayYmd: Checador.todayCdmx(),
+        people: payrollPeopleForReport(),
+        holidays: holidays,
+        vacations: vacations,
+        punches: punches
+      });
+      renderPayroll(report);
+      $('nomHint').textContent = payrollReady
+        ? 'Códigos: A asistencia, D descanso, V vacaciones o día personal, F falta, FE festivo. I y F/J los pone RH a mano.'
+        : 'Todavía no está la razón social en la base. Corre sql/18_razon_social.sql. Mientras tanto todo sale en Sin razón social.';
+      setStatus($('nomStatus'), report.sheets.length + ' hojas · ' + report.range.title, 'ok');
+    } catch (err) {
+      setStatus($('nomStatus'), err.message, 'error');
+    } finally {
+      $('nomLoad').disabled = false;
+    }
+  }
+
+  function downloadPayroll() {
+    if (!lastPayroll) {
+      setStatus($('nomStatus'), 'Primero arma el reporte en pantalla.', 'error');
+      return;
+    }
+    const bytes = Nomina.buildXlsx(lastPayroll);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'incidencias_' + lastPayroll.range.fromYmd + '_' + lastPayroll.range.toYmd + '.xlsx';
+    a.click();
+    setStatus($('nomStatus'), 'Excel descargado.', 'ok');
   }
 
   function fmtAlta(value) {
@@ -999,6 +1373,7 @@
     const rows = employees
       .slice()
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'))
+      .filter(row => ($('empBajas') && $('empBajas').checked) || statusOf[row.id] !== 'baja')
       .filter(row => !q || Checador.normalizeName(row.name).toLocaleLowerCase('es').includes(q));
 
     if (!rows.length) {
@@ -1097,8 +1472,10 @@
       render();
       fillRecordEmployees();
       $('holYear').value = Checador.todayCdmx().slice(0, 4);
-      loadRecords();
-      loadDias();
+      $('recFrom').value = Checador.todayCdmx();
+      $('recTo').value = Checador.todayCdmx();
+      fillNominaMonths();
+      loadDias().then(() => loadRecords());
     } catch (err) {
       const msg = Checador.isAdminAuthError(err) ? 'Código de acceso incorrecto.' : err.message;
       setStatus($('gateStatus'), msg, 'error');
@@ -1164,8 +1541,12 @@
     $('empPin').value = $('empPin').value.replace(/\D/g, '').slice(0, 4);
   });
   $('filter').addEventListener('input', render);
+  $('empBajas').addEventListener('change', render);
+  $('recBajas').addEventListener('change', () => { fillRecordEmployees(); loadRecords(); });
   $('recLoad').addEventListener('click', loadRecords);
-  $('recAction').addEventListener('change', () => renderRecords());
+  $('recPlace').addEventListener('change', () => loadRecords());
+  $('nomLoad').addEventListener('click', loadPayroll);
+  $('nomXlsx').addEventListener('click', downloadPayroll);
   $('btnAudit').addEventListener('click', verifyIntegrity);
   $('historyClose').addEventListener('click', closeHistory);
   $('historyOverlay').addEventListener('click', (ev) => {
@@ -1179,7 +1560,10 @@
     if (ev.key === 'Escape' && !$('historyOverlay').hidden) closeHistory();
     else if (ev.key === 'Escape' && !$('photoOverlay').hidden) closePhoto();
   });
-  $('recDate').value = Checador.todayCdmx();
+  $('recFrom').value = Checador.todayCdmx();
+  $('recTo').value = Checador.todayCdmx();
+  fillRazonSelect('');
+  fillNominaMonths();
 
   $('holForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -1283,9 +1667,10 @@
   }
 
   function syncBajaField() {
-    const baja = $('perfilEstatus').value === 'baja';
-    $('perfilBaja').disabled = !baja;
-    if (!baja) $('perfilBaja').value = '';
+    const baja = statusOf[profileId] === 'baja' || $('perfilEstatus').value === 'Baja';
+    $('bajaForm').hidden = baja;
+    $('btnDarBaja').hidden = baja;
+    $('btnReactivar').hidden = !baja;
   }
 
   function fillLines(target, rows, emptyText) {
@@ -1312,8 +1697,9 @@
     $('perfilArea').value = profile.area || '';
     $('perfilCorreo').value = profile.correo || '';
     $('perfilIngreso').value = profile.fecha_ingreso ? String(profile.fecha_ingreso).slice(0, 10) : '';
-    $('perfilEstatus').value = profile.estatus === 'baja' ? 'baja' : 'activo';
-    $('perfilBaja').value = profile.fecha_baja ? String(profile.fecha_baja).slice(0, 10) : '';
+    $('perfilEstatus').value = (profile.estatus === 'baja' || statusOf[profile.id] === 'baja') ? 'Baja' : 'Activo';
+    $('perfilBaja').value = profile.fecha_baja ? String(profile.fecha_baja).slice(0, 10) : (bajaOf[profile.id] || '');
+    fillRazonSelect(razonOf[profile.id] || profile.razon_social || '');
     fillProfileManagers(profile.manager_id || '');
     syncBajaField();
     const alta = profile.alta_checador ? ' Alta en el checador: ' + fmtAlta(profile.alta_checador) + '.' : '';
@@ -1373,6 +1759,20 @@
     try {
       const profile = await Checador.adminEmployeeProfile(accessCode, row.id);
       paintProfile(profile || {});
+      try {
+        const bajaInfo = await Checador.adminEmployeeBaja(accessCode, row.id);
+        if (bajaInfo) {
+          statusOf[row.id] = bajaInfo.estatus || statusOf[row.id];
+          bajaOf[row.id] = bajaInfo.fecha_baja ? String(bajaInfo.fecha_baja).slice(0, 10) : '';
+          motivoOf[row.id] = bajaInfo.motivo_baja || '';
+          $('perfilEstatus').value = bajaInfo.estatus === 'baja' ? 'Baja' : 'Activo';
+          $('perfilBaja').value = bajaOf[row.id];
+          $('bajaMotivoVista').textContent = bajaInfo.motivo_baja ? 'Motivo: ' + bajaInfo.motivo_baja : '';
+        }
+      } catch (_) { /* el SQL 19 todavía no corre */ }
+      $('bajaFecha').value = Checador.todayCdmx();
+      $('bajaMotivo').value = '';
+      syncBajaField();
       setStatus($('perfilStatus'), '');
     } catch (err) {
       setStatus($('perfilStatus'), err.message, 'error');
@@ -1387,9 +1787,61 @@
     setStatus($('perfilStatus'), '');
   }
 
-  $('perfilEstatus').addEventListener('change', syncBajaField);
-  syncBajaField();
   $('perfilClose').addEventListener('click', closeProfile);
+  $('btnDarBaja').addEventListener('click', async () => {
+    if (!profileId) return;
+    const fecha = $('bajaFecha').value;
+    const motivo = $('bajaMotivo').value;
+    if (!fecha) {
+      setStatus($('perfilStatus'), 'Elige la fecha de baja.', 'error');
+      return;
+    }
+    if (!window.confirm('¿Dar de baja a esta persona el ' + Checador.formatYmd(fecha) + '? No se borra su historial, fotos ni vacaciones. El PIN deja de servir hasta que RH la reactive.')) {
+      return;
+    }
+    $('btnDarBaja').disabled = true;
+    try {
+      await Checador.adminDarDeBaja(accessCode, profileId, fecha, motivo);
+      statusOf[profileId] = 'baja';
+      bajaOf[profileId] = fecha;
+      motivoOf[profileId] = motivo || '';
+      $('perfilEstatus').value = 'Baja';
+      $('perfilBaja').value = fecha;
+      $('bajaMotivoVista').textContent = motivo ? 'Motivo: ' + motivo : '';
+      syncBajaField();
+      render();
+      fillRecordEmployees();
+      setStatus($('perfilStatus'), 'Quedó dada de baja. El historial se conserva.', 'ok');
+    } catch (err) {
+      setStatus($('perfilStatus'), err.message, 'error');
+    } finally {
+      $('btnDarBaja').disabled = false;
+    }
+  });
+  $('btnReactivar').addEventListener('click', async () => {
+    if (!profileId) return;
+    if (!window.confirm('¿Reactivar a esta persona? Vuelve a poder checar y entrar a Mi espacio con el mismo PIN. El historial no se toca.')) {
+      return;
+    }
+    $('btnReactivar').disabled = true;
+    try {
+      await Checador.adminReactivarEmpleado(accessCode, profileId);
+      statusOf[profileId] = 'activo';
+      bajaOf[profileId] = '';
+      motivoOf[profileId] = '';
+      $('perfilEstatus').value = 'Activo';
+      $('perfilBaja').value = '';
+      $('bajaMotivoVista').textContent = '';
+      syncBajaField();
+      render();
+      fillRecordEmployees();
+      setStatus($('perfilStatus'), 'Quedó activa otra vez.', 'ok');
+    } catch (err) {
+      setStatus($('perfilStatus'), err.message, 'error');
+    } finally {
+      $('btnReactivar').disabled = false;
+    }
+  });
   $('perfilForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!profileId) return;
@@ -1404,12 +1856,18 @@
         correo: $('perfilCorreo').value,
         manager_id: $('perfilManager').value || null,
         fecha_ingreso: $('perfilIngreso').value || null,
-        estatus: $('perfilEstatus').value,
-        fecha_baja: $('perfilBaja').value || null
+        estatus: statusOf[profileId] === 'baja' ? 'baja' : 'activo',
+        fecha_baja: statusOf[profileId] === 'baja' ? (bajaOf[profileId] || null) : null
       });
       paintProfile(saved || {});
       applyProfileToList(saved || { id: profileId });
-      setStatus($('perfilStatus'), 'Datos guardados.', 'ok');
+      try {
+        await Checador.adminSetRazonSocial(accessCode, profileId, $('perfilRazon').value);
+        razonOf[profileId] = $('perfilRazon').value || '';
+        setStatus($('perfilStatus'), 'Datos guardados.', 'ok');
+      } catch (razonErr) {
+        setStatus($('perfilStatus'), 'La ficha se guardó. ' + razonErr.message, 'error');
+      }
     } catch (err) {
       setStatus($('perfilStatus'), err.message, 'error');
     } finally {
@@ -1444,9 +1902,11 @@
   function showView(name) {
     document.querySelectorAll('[data-view]').forEach(el => el.classList.toggle('show', el.getAttribute('data-view') === name));
     document.querySelectorAll('#navMain button').forEach(btn => btn.classList.toggle('on', btn.getAttribute('data-go') === name));
-    const titles = { vivo: 'Quién está en planta', empleados: 'Empleados', solicitudes: 'Solicitudes', alertas: 'Alertas' };
+    const titles = { vivo: 'Quién está en planta', historial: 'Historial', empleados: 'Empleados', solicitudes: 'Solicitudes', reportes: 'Reportes', alertas: 'Alertas' };
     $('panelTitle').textContent = titles[name] || 'Recursos Humanos';
     $('liveTag').hidden = name !== 'vivo';
+    if (name === 'historial') loadRecords();
+    if (name === 'reportes' && !lastPayroll) loadPayroll();
   }
 
   function initials(name) {
@@ -1582,7 +2042,7 @@
     $('alertCount').textContent = items.length ? String(items.length) : '';
   }
 
-  document.querySelectorAll('#navMain button').forEach(btn => {
+  document.querySelectorAll('[data-go]').forEach(btn => {
     btn.addEventListener('click', () => showView(btn.getAttribute('data-go')));
   });
   function soon() {
@@ -1592,7 +2052,6 @@
     note.textContent = 'Esta sección llega pronto.';
     $('panelTitle').textContent = 'Próximamente';
   }
-  $('soonReportes').addEventListener('click', soon);
   $('soonConfig').addEventListener('click', soon);
   $('themeBtn').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark'

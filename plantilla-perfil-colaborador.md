@@ -14,6 +14,7 @@ La primera fila ya tiene los nombres exactos de las columnas. Una persona por re
 | estatus | `activo` o `baja` | Sí. Si se deja vacío, se toma como activo |
 | fecha_baja | `AAAA-MM-DD` | Solo si el estatus es `baja`. Vacío si sigue activo |
 | manager | Nombre del manager, igual que en el checador | No |
+| razon_social | Una de las razones de nómina, o vacío | No. Vacío = Sin razón social |
 
 No agregues salario, CURP, RFC, NSS, banco ni documentos. Esas columnas no existen y no hay que crearlas.
 
