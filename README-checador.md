@@ -43,6 +43,7 @@ Para la foto y la bitácora hay que correr, en el SQL Editor y en este orden:
 14. `sql/17_oficina_remoto.sql` — centro y radio de la oficina en `kiosk_office_site` (Caleta 520, 19.40095, -99.14935, 100 m) y la vista `kiosk_attendance_labeled` con Oficina, Remoto o Sin ubicación. El historial viejo se etiqueta al leer, sin reescribir checadas.
 15. `sql/18_razon_social.sql` — razón social en la ficha. Quien no tenga queda en la hoja Sin razón social. No guarda sueldo.
 16. `sql/19_baja_sin_borrar.sql` — reutiliza `estatus` y `fecha_baja`. Agrega motivo opcional, bloquea el PIN, rechaza checadas nuevas y crea `kiosk_employees_recordatorio` para que el recordatorio ignore inactivos. No borra historial.
+17. `sql/20_rh_aprueba_sin_manager.sql` — RH puede aprobar un permiso aunque el manager no lo haya hecho. Si la persona no tiene manager, la solicitud nace pendiente de RH. El manager ya no decide después. No borra solicitudes.
 
 **No corras el paso 3** mientras el kiosko y la admin tengan que seguir con la llave anon y el esquema actual. `sql/03_seguridad_pin_y_admin.sql` sigue sin correrse. Si algún día se corre, su `register_attendance` ya pide la foto y la huella, y la anon key deja de leer el PIN y de escribir empleados directo. Hasta entonces el riesgo de abajo sigue abierto. El paso 15 no lo cierra: solo esconde el puesto, el área, el correo, el estatus y la fecha de baja de esa llave.
 

@@ -191,7 +191,7 @@
     $('roleLine').textContent = bits.join(' · ');
     $('managerNote').textContent = portal.manager_name
       ? 'Reporta a ' + portal.manager_name + '. Primero aprueba esa persona y después RH. Hasta que las dos aprueben, estos días siguen contando como falta.'
-      : 'Todavía no tienes manager asignado. Puedes enviar la solicitud: queda esperando. Nadie puede dar el primer visto bueno hasta que RH asigne a tu manager en la admin. RH no la aprueba saltándose ese paso.';
+      : 'Todavía no tienes manager asignado. Puedes enviar la solicitud: llega directo a RH para que la apruebe.';
     $('balanceNote').textContent = Checador.describeBalance(balance) || 'El saldo aparece cuando la base ya tiene el paso 14.';
     $('daysLeft').textContent = balance.dias_disponibles == null ? '—' : String(balance.dias_disponibles);
     $('personalLeft').textContent = balance.personales_disponibles_anio == null ? '—' : String(balance.personales_disponibles_anio);
@@ -445,7 +445,7 @@
       await refresh();
       setStatus($('askStatus'), portal.manager_name
         ? 'Solicitud enviada. La tiene que aprobar tu manager y después RH.'
-        : 'Solicitud enviada. Falta que RH asigne a tu manager para que pueda aprobarla.', 'ok');
+        : 'Solicitud enviada. Como no tienes manager, la revisa RH.', 'ok');
     } catch (err) {
       setStatus($('askStatus'), err.message, 'error');
     } finally {

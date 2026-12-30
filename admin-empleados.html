@@ -653,6 +653,12 @@
       state.textContent = Checador.vacationStatusLabel(row.status);
       if (row.manager_reason) state.textContent += ' · manager: ' + row.manager_reason;
       if (row.hr_reason && row.source === 'solicitud') state.textContent += ' · RH: ' + row.hr_reason;
+      if (row.hr_skip_manager) {
+        state.textContent += ' · RH aprobó sin pasar por el manager';
+        if (row.hr_actor) state.textContent += ' (' + row.hr_actor;
+        if (row.hr_decided_at) state.textContent += ', ' + Checador.formatCdmx(row.hr_decided_at);
+        if (row.hr_actor) state.textContent += ')';
+      }
       if (row.source === 'rh_directa') state.textContent += ' · carga directa';
       const actions = document.createElement('td');
       actions.className = 'row-actions';
@@ -663,6 +669,14 @@
         ok.textContent = 'Aprobar';
         ok.addEventListener('click', () => decideVacation(row, 'approved'));
         actions.appendChild(ok);
+      }
+      if (row.status === 'pending_manager') {
+        const skip = document.createElement('button');
+        skip.type = 'button';
+        skip.className = 'btn btn-outline photo-btn';
+        skip.textContent = 'Aprobar directo';
+        skip.addEventListener('click', () => decideVacation(row, 'approved', true));
+        actions.appendChild(skip);
       }
       if (row.status === 'pending_manager' || row.status === 'pending_hr') {
         const no = document.createElement('button');
@@ -828,13 +842,17 @@
     }
   }
 
-  async function decideVacation(row, decision) {
+  async function decideVacation(row, decision, skipManager) {
     const who = row.employee_name || employeeName(row.employee_id);
     let reason = '';
     if (decision === 'rejected') {
       const typed = window.prompt('Motivo del rechazo para ' + who + ' (opcional). Cancelar no rechaza la solicitud.');
       if (typed === null) return;
       reason = typed;
+    } else if (skipManager) {
+      if (!window.confirm('¿Aprobar sin esperar al manager el permiso de ' + who + '? Queda aprobado por RH, con las mismas reglas de saldo. El manager ya no podrá decidir esta solicitud.')) {
+        return;
+      }
     } else if (!window.confirm('¿Aprobar las vacaciones de ' + who + '? Desde ese momento cuentan en el tablero.')) {
       return;
     }

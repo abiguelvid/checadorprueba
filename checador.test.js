@@ -1463,6 +1463,18 @@ test('los SQL 17, 18 y 19 no se ejecutaron solos y no borran historial', () => {
   assert.doesNotMatch(baja, /DELETE FROM public\.kiosk_employees/i);
   assert.doesNotMatch(baja, /DELETE FROM public\.kiosk_attendance/i);
   assert.match(read('README-checador.md'), /19_baja_sin_borrar\.sql/);
+  const salto = read('sql/20_rh_aprueba_sin_manager.sql');
+  assert.match(salto, /NO se ejecutó contra la base/);
+  assert.match(salto, /hr_skip_manager/);
+  assert.match(salto, /pending_manager/);
+  assert.match(salto, /pending_hr/);
+  assert.match(salto, /manager_externo_id/);
+  assert.match(salto, /RH ya decidió esta solicitud/);
+  assert.match(salto, /admin_decide_vacation\(text,uuid,text,text\)/);
+  assert.doesNotMatch(salto, /DELETE FROM public\.kiosk_vacation_requests/i);
+  assert.match(read('admin-empleados.html'), /Aprobar directo/);
+  assert.match(read('vacaciones.html'), /llega directo a RH/);
+  assert.match(read('README-checador.md'), /20_rh_aprueba_sin_manager\.sql/);
   assert.match(read('admin-empleados.html'), /Dar de baja/);
   assert.match(read('admin-empleados.html'), /Mostrar inactivos/);
 });
