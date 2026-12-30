@@ -44,10 +44,11 @@ Para la foto y la bitácora hay que correr, en el SQL Editor y en este orden:
 15. `sql/18_razon_social.sql` — razón social en la ficha. Quien no tenga queda en la hoja Sin razón social. No guarda sueldo.
 16. `sql/19_baja_sin_borrar.sql` — reutiliza `estatus` y `fecha_baja`. Agrega motivo opcional, bloquea el PIN, rechaza checadas nuevas y crea `kiosk_employees_recordatorio` para que el recordatorio ignore inactivos. No borra historial. Las vistas de activos no piden permiso de lectura sobre `estatus`: la llave anon no tiene esa columna.
 17. `sql/20_rh_aprueba_sin_manager.sql` — ya corrido en producción. RH puede aprobar un permiso aunque el manager no lo haya hecho. Si la persona no tiene manager, la solicitud nace pendiente de RH. El manager ya no decide después. No borra solicitudes.
+18. `sql/21_motivo_baja_obligatorio.sql` — una baja nueva pide fecha y motivo: Renuncia voluntaria, Desvinculación, Finalización de periodo de prueba u Otro con texto. No cambia bajas que ya existían.
 
 **No corras el paso 3** mientras el kiosko y la admin tengan que seguir con la llave anon y el esquema actual. `sql/03_seguridad_pin_y_admin.sql` sigue sin correrse. Si algún día se corre, su `register_attendance` ya pide la foto y la huella, y la anon key deja de leer el PIN y de escribir empleados directo. Hasta entonces el riesgo de abajo sigue abierto. El paso 15 no lo cierra: solo esconde el puesto, el área, el correo, el estatus y la fecha de baja de esa llave.
 
-Los archivos 01 y 02 ya se corrieron. El 20 también. Faltan el 17, el 18 y el 19, en ese orden, en el SQL Editor. No hace falta repetir los que ya están aplicados.
+Los archivos 01 y 02 ya se corrieron. El 17, el 18, el 19 y el 20 también. Falta el 21, en el SQL Editor. No hace falta repetir los que ya están aplicados.
 
 Los PIN asignados no se republican en este documento. Están en la base y se consultan desde la admin.
 
@@ -74,7 +75,7 @@ Los PIN asignados no se republican en este documento. Están en la base y se con
 4. **Verificar integridad** recorre la cadena de la bitácora y contrasta la huella de las fotos de esa lista. El último hash conviene copiarlo fuera de Supabase.
 5. Para agregar: nombre, PIN de 4 dígitos o **Generar PIN** (no repite los que ya están) y **Agregar**. En la fila también está **Historial** y **Ficha**.
 6. **Borrar** pide confirmación. Si esa persona **ya tiene asistencia**, no se borra la ficha ni se toca `kiosk_attendance`: no sabemos si la base borraría el historial en cascada, y no se cambia esa relación. Si **no** tiene asistencia, solo se quita la ficha. La bitácora, si ya existe, conserva el intento.
-7. **Ficha** abre el perfil. RH edita nombre, puesto, área, razón social, correo de trabajo, manager y fecha de ingreso. **Dar de baja** pide fecha, motivo opcional y confirmación. No borra nada. **Reactivar** la vuelve a dejar activa. El filtro **Mostrar inactivos** enseña a quien ya está de baja. Abajo se ve la antigüedad, el saldo de vacaciones, las solicitudes, los días ya aprobados, los festivos del año, las últimas checadas y las faltas del mes. En el celular la ficha ocupa la pantalla y se desplaza. Hace falta el SQL 15. La carga masiva de esos datos no va en el código: la plantilla vacía está en `plantilla-perfil-colaborador.csv`.
+7. **Ficha** abre el perfil. RH edita nombre, puesto, área, razón social, correo de trabajo, manager y fecha de ingreso. **Quién está en planta** separa a quien está trabajando en Oficina y Remoto, con el total. Sin ubicación solo aparece si alguien de ese grupo no tiene coordenadas. La etiqueta sale del marcaje más reciente del día que tenga ubicación, o de la entrada. **Dar de baja** pide fecha, motivo de la lista y confirmación. Si el motivo es Otro, hay que escribirlo. El motivo se ve en la ficha. No borra nada. **Reactivar** la vuelve a dejar activa. El filtro **Mostrar inactivos** enseña a quien ya está de baja. Abajo se ve la antigüedad, el saldo de vacaciones, las solicitudes, los días ya aprobados, los festivos del año, las últimas checadas y las faltas del mes. En el celular la ficha ocupa la pantalla y se desplaza. Hace falta el SQL 15. La carga masiva de esos datos no va en el código: la plantilla vacía está en `plantilla-perfil-colaborador.csv`.
 
 **Cerrar sesión** olvida el código en esa pestaña.
 

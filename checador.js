@@ -162,6 +162,18 @@
     return 'hol';
   }
 
+  function workplaceForDay(punches) {
+    const rows = (punches || []).slice().sort(function (a, b) {
+      return String(a && a.timestamp || '').localeCompare(String(b && b.timestamp || ''));
+    });
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (readCoords(rows[i])) return workplaceLabel(rows[i]);
+    }
+    const entrada = rows.find(function (row) { return row && row.action === 'checkin'; });
+    if (entrada) return workplaceLabel(entrada);
+    return 'Sin ubicación';
+  }
+
   async function loadOfficeSite() {
     if (state.officeSite) return state.officeSite;
     try {
@@ -2152,19 +2164,36 @@
     return err.code === 'BAJA_SCHEMA' || /19_baja_sin_borrar/.test(String(err.message || ''));
   }
 
+  const MOTIVOS_BAJA = [
+    'Renuncia voluntaria',
+    'Desvinculación',
+    'Finalización de periodo de prueba'
+  ];
+
+  function normalizeMotivoBaja(motivo) {
+    const clean = String(motivo || '').trim().replace(/\s+/g, ' ');
+    if (!clean) throw new Error('Elige el motivo de la baja');
+    if (MOTIVOS_BAJA.indexOf(clean) >= 0) return clean;
+    if (clean === 'Otro' || clean.indexOf('Otro:') === 0) {
+      const detalle = clean === 'Otro' ? '' : clean.slice(5).trim();
+      if (detalle.length < 2) throw new Error('Escribe el motivo de la baja');
+      const stored = 'Otro: ' + detalle;
+      if (stored.length > 280) throw new Error('El motivo debe tener entre 2 y 280 caracteres');
+      return stored;
+    }
+    throw new Error('El motivo tiene que ser Renuncia voluntaria, Desvinculación, Finalización de periodo de prueba u Otro');
+  }
+
   async function adminDarDeBaja(code, employeeId, fecha, motivo) {
     assertId(employeeId);
     const cleanFecha = assertYmdInRange(fecha, 'Elige la fecha de baja');
-    const cleanMotivo = String(motivo || '').trim();
-    if (cleanMotivo && (cleanMotivo.length < 2 || cleanMotivo.length > 280)) {
-      throw new Error('El motivo debe tener entre 2 y 280 caracteres');
-    }
+    const cleanMotivo = normalizeMotivoBaja(motivo);
     try {
       return await rpc('admin_dar_de_baja', {
         p_code: String(code || ''),
         p_employee_id: employeeId,
         p_fecha_baja: cleanFecha,
-        p_motivo: cleanMotivo || null
+        p_motivo: cleanMotivo
       });
     } catch (err) {
       if (isMissingFunction(err)) throw bajaSchemaError();
@@ -2331,6 +2360,7 @@
     officeSite,
     haversineMeters,
     workplaceLabel,
+    workplaceForDay,
     workplaceClass,
     loadOfficeSite,
     formatCdmxTime,
@@ -2339,6 +2369,8 @@
     adminListPayrollPeople,
     adminSetRazonSocial,
     isPayrollSchemaError,
+    MOTIVOS_BAJA,
+    normalizeMotivoBaja,
     adminDarDeBaja,
     adminReactivarEmpleado,
     adminEmployeeBaja,

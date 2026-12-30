@@ -382,11 +382,21 @@
       <div class="profile-grid" id="bajaForm">
         <div>
           <label for="bajaFecha">Fecha de baja</label>
-          <input id="bajaFecha" type="date" />
+          <input id="bajaFecha" type="date" required />
         </div>
         <div>
-          <label for="bajaMotivo">Motivo (opcional)</label>
-          <input id="bajaMotivo" type="text" maxlength="280" autocomplete="off" />
+          <label for="bajaMotivo">Motivo</label>
+          <select id="bajaMotivo" required>
+            <option value="">Elige el motivo</option>
+            <option value="Renuncia voluntaria">Renuncia voluntaria</option>
+            <option value="Desvinculación">Desvinculación</option>
+            <option value="Finalización de periodo de prueba">Finalización de periodo de prueba</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+        <div class="span-2" id="bajaOtroWrap" hidden>
+          <label for="bajaMotivoOtro">Especifica el motivo</label>
+          <input id="bajaMotivoOtro" type="text" maxlength="274" autocomplete="off" />
         </div>
       </div>
       <p class="note" id="bajaMotivoVista"></p>
@@ -446,7 +456,7 @@
   </div>
 </div>
 
-<script src="checador.js?v=cb3e298f01f5"></script>
+<script src="checador.js?v=42e1e815a6a9"></script>
 <script src="nomina.js?v=17b11893b68a"></script>
 <script>
   const $ = id => document.getElementById(id);
@@ -1754,6 +1764,7 @@
     profileId = row.id;
     $('perfilOverlay').hidden = false;
     $('perfilTitle').textContent = 'Ficha de ' + (row.name || 'la persona');
+    $('bajaMotivoVista').textContent = '';
     setStatus($('perfilStatus'), 'Cargando ficha…');
     $('perfilSave').disabled = true;
     try {
@@ -1772,6 +1783,11 @@
       } catch (_) { /* el SQL 19 todavía no corre */ }
       $('bajaFecha').value = Checador.todayCdmx();
       $('bajaMotivo').value = '';
+      $('bajaMotivoOtro').value = '';
+      $('bajaOtroWrap').hidden = true;
+      if ((bajaInfoEstatus(row.id) === 'baja') && !motivoOf[row.id]) {
+        $('bajaMotivoVista').textContent = 'Motivo: no registrado';
+      }
       syncBajaField();
       setStatus($('perfilStatus'), '');
     } catch (err) {
@@ -1787,16 +1803,42 @@
     setStatus($('perfilStatus'), '');
   }
 
+  function bajaInfoEstatus(id) {
+    return statusOf[id] === 'baja' || $('perfilEstatus').value === 'Baja' ? 'baja' : 'activo';
+  }
+
+  function motivoBajaElegido() {
+    const elegido = $('bajaMotivo').value;
+    if (elegido === 'Otro') return 'Otro: ' + String($('bajaMotivoOtro').value || '').trim();
+    return elegido;
+  }
+
+  $('bajaMotivo').addEventListener('change', () => {
+    const otro = $('bajaMotivo').value === 'Otro';
+    $('bajaOtroWrap').hidden = !otro;
+    if (!otro) $('bajaMotivoOtro').value = '';
+  });
+
   $('perfilClose').addEventListener('click', closeProfile);
   $('btnDarBaja').addEventListener('click', async () => {
     if (!profileId) return;
     const fecha = $('bajaFecha').value;
-    const motivo = $('bajaMotivo').value;
     if (!fecha) {
       setStatus($('perfilStatus'), 'Elige la fecha de baja.', 'error');
       return;
     }
-    if (!window.confirm('¿Dar de baja a esta persona el ' + Checador.formatYmd(fecha) + '? No se borra su historial, fotos ni vacaciones. El PIN deja de servir hasta que RH la reactive.')) {
+    if (!$('bajaMotivo').value) {
+      setStatus($('perfilStatus'), 'Elige el motivo de la baja.', 'error');
+      return;
+    }
+    let motivo;
+    try {
+      motivo = Checador.normalizeMotivoBaja(motivoBajaElegido());
+    } catch (err) {
+      setStatus($('perfilStatus'), err.message, 'error');
+      return;
+    }
+    if (!window.confirm('¿Dar de baja a esta persona el ' + Checador.formatYmd(fecha) + ' por ' + motivo + '? No se borra su historial, fotos ni vacaciones. El PIN deja de servir hasta que RH la reactive.')) {
       return;
     }
     $('btnDarBaja').disabled = true;
@@ -1804,10 +1846,10 @@
       await Checador.adminDarDeBaja(accessCode, profileId, fecha, motivo);
       statusOf[profileId] = 'baja';
       bajaOf[profileId] = fecha;
-      motivoOf[profileId] = motivo || '';
+      motivoOf[profileId] = motivo;
       $('perfilEstatus').value = 'Baja';
       $('perfilBaja').value = fecha;
-      $('bajaMotivoVista').textContent = motivo ? 'Motivo: ' + motivo : '';
+      $('bajaMotivoVista').textContent = 'Motivo: ' + motivo;
       syncBajaField();
       render();
       fillRecordEmployees();
@@ -1933,6 +1975,36 @@
     return box;
   }
 
+  function workingColumn(rows) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const h = document.createElement('h2');
+    h.textContent = 'Trabajando · ' + rows.length;
+    card.appendChild(h);
+    if (!rows.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Nadie ha entrado.';
+      card.appendChild(p);
+      return card;
+    }
+    ['Oficina', 'Remoto', 'Sin ubicación'].forEach(place => {
+      const group = rows.filter(item => item.place === place);
+      if (place === 'Sin ubicación' && !group.length) return;
+      const sub = document.createElement('h3');
+      sub.className = 'subhead';
+      sub.textContent = place + ' · ' + group.length;
+      card.appendChild(sub);
+      if (!group.length) {
+        const p = document.createElement('p');
+        p.className = 'empty';
+        p.textContent = 'Nadie en ' + place.toLowerCase() + '.';
+        card.appendChild(p);
+      } else group.forEach(item => card.appendChild(item.node));
+    });
+    return card;
+  }
+
   function column(title, rows, empty) {
     const card = document.createElement('div');
     card.className = 'card';
@@ -1981,10 +2053,13 @@
       const hour = Checador.formatCdmx(last.timestamp);
       if (last.action === 'lunch_out') groups.lunch.push(personRow(row, { cls: 'vac', text: 'Salió a comer' }, hour));
       else if (last.action === 'checkout') groups.out.push(personRow(row, { cls: 'hol', text: 'Salió' }, hour));
-      else groups.in.push(personRow(row, { cls: 'ok', text: 'Entrada' }, hour));
+      else {
+        const place = Checador.workplaceForDay(punches);
+        groups.in.push({ place: place, node: personRow(row, { cls: 'ok', text: place }, hour) });
+      }
     });
     board.replaceChildren(
-      column('Trabajando', groups.in, 'Nadie ha entrado.'),
+      workingColumn(groups.in),
       column('En comida', groups.lunch, 'Nadie está en comida.'),
       column('Sin checar', groups.miss, weekend || holiday ? 'Hoy no se exige entrada.' : 'Todos ya checaron entrada.')
     );
