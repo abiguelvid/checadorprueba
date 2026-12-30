@@ -71,7 +71,7 @@ function jsonResponse(status, body) {
 function optionalSchemaMiss(url) {
   const text = String(url);
   if (text.includes('/rpc/kiosk_pin_blocked')) return jsonResponse(200, false);
-  if (text.includes('/rpc/kiosk_list_directory') || text.includes('/rpc/kiosk_office_site_read') || text.includes('/rpc/admin_list_attendance') || text.includes('/rpc/kiosk_fetch_attendance')) {
+  if (text.includes('/rpc/kiosk_list_directory') || text.includes('/rpc/kiosk_office_site_read') || text.includes('/rpc/admin_list_attendance') || text.includes('/rpc/kiosk_fetch_attendance') || text.includes('/rpc/kiosk_approved_for_employee')) {
     return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function' });
   }
   if (text.includes('kiosk_office_site')) {
