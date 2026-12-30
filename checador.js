@@ -1029,7 +1029,7 @@
     assertId(employeeId);
     if (state.employeePin && !/^[0-9]{4}$/.test(state.employeePin)) {
       try {
-        const rows = await rpc('kiosk_latest_punch', { p_token: state.employeePin });
+        const rows = await rpc('kiosk_latest_punch', { p_token: state.employeeToken || state.employeePin });
         return (rows && rows[0]) || null;
       } catch (err) {
         if (!isMissingFunction(err)) throw err;
@@ -1112,7 +1112,7 @@
     if (state.registerMode !== 'direct') {
       try {
         const rows = await rpc('register_attendance_session', {
-          p_token: state.employeePin,
+          p_token: state.employeeToken || state.employeePin,
           p_action: action,
           p_lat: loc.lat,
           p_lng: loc.lng,
@@ -1447,7 +1447,7 @@
   }
 
   async function prepareAttendancePhoto(pin) {
-    const path = await rpc('kiosk_prepare_photo', { p_token: state.employeePin || String(pin || '').trim() });
+    const path = await rpc('kiosk_prepare_photo', { p_token: state.employeeToken || state.employeePin || String(pin || '').trim() });
     if (!isPhotoPath(path)) throw new Error('No se pudo preparar la foto. No se registró la asistencia.');
     return path;
   }
@@ -2146,7 +2146,7 @@
             }) || [];
           } else {
             vacations = await rpc('kiosk_approved_for_employee', {
-              p_token: state.employeePin,
+              p_token: state.employeeToken || state.employeePin,
               p_from: from,
               p_to: to
             }) || [];
@@ -2503,7 +2503,6 @@
       const rows = await rpc('vacation_portal', { p_pin: state.employeePin });
       if (!rows[0]) throw new Error('PIN no encontrado');
       const portal = normalizePortal(rows[0]);
-      state.employeePin = clean;
       if (portal.estatus === 'baja') {
         throw new Error('Esta persona está dada de baja. El PIN ya no entra al kiosko ni a Mi espacio.');
       }

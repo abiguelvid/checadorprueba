@@ -316,7 +316,7 @@ BEGIN
     PERFORM kiosk_internal.guard_note('pin-origin', v_origin, false, 40);
     RETURN jsonb_build_object('ok', false, 'error', 'PIN no encontrado');
   END IF;
-  PERFORM kiosk_internal.guard_note('pin-origin', v_origin, true, 40);
+  -- Un PIN correcto no borra los fallos de este origen.
   IF v_device IS NOT NULL THEN
     INSERT INTO kiosk_internal.known_device (device_id, last_ok)
     VALUES (v_device, now())
@@ -568,7 +568,8 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.admin_list_employees(p_code text)
+DROP FUNCTION IF EXISTS public.admin_list_employees(text);
+CREATE FUNCTION public.admin_list_employees(p_code text)
 RETURNS TABLE (id uuid, name text, pin text, created_at timestamptz)
 LANGUAGE plpgsql
 STABLE
@@ -763,7 +764,7 @@ DECLARE
   v_id uuid := kiosk_internal.session_employee(p_token);
 BEGIN
   IF v_id IS NULL THEN
-    RETURN;
+    RAISE EXCEPTION 'La sesión expiró. Vuelve a escribir el PIN.';
   END IF;
   RETURN QUERY
   SELECT v.employee_id, v.start_date, v.end_date

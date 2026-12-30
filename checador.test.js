@@ -1091,6 +1091,47 @@ test('festivos y vacaciones se guardan con el código de admin y el tablero los 
   assert.match(read('README-checador.md'), /sql\/10_festivos_y_vacaciones\.sql/);
 });
 
+test('Mi espacio conserva el token y el calendario lo manda', async () => {
+  Checador.resetClientState();
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, body: options && options.body ? JSON.parse(options.body) : null });
+    if (String(url).endsWith('/rpc/kiosk_login')) {
+      return jsonResponse(200, { ok: true, token: 'token-de-ana', id: EMP_A, name: 'Ana', is_checked_in: false });
+    }
+    if (String(url).endsWith('/rpc/vacation_portal')) {
+      return jsonResponse(200, [{ employee_id: EMP_A, name: 'Ana', requests: [], team: [] }]);
+    }
+    if (String(url).includes('kiosk_holidays?')) return jsonResponse(200, []);
+    if (String(url).endsWith('/rpc/kiosk_approved_for_employee')) {
+      return jsonResponse(200, [{ employee_id: EMP_A, start_date: '2026-12-21', end_date: '2026-12-22' }]);
+    }
+    return jsonResponse(500, { message: url });
+  };
+  await Checador.vacationPortal('2465');
+  const calendar = await Checador.listExcusedCalendar(EMP_A, '2026-12-01', '2026-12-31');
+  assert.equal(calendar.vacations.length, 1);
+  const approved = calls.find(call => String(call.url).endsWith('/rpc/kiosk_approved_for_employee'));
+  assert.equal(approved.body.p_token, 'token-de-ana');
+  assert.doesNotMatch(read('checador.js'), /normalizePortal\(rows\[0\]\);\n\s*state\.employeePin = clean/);
+  assert.match(read('sql/22_cierre_aditivo.sql'), /La sesión expiró/);
+});
+
+test('el cierre y la reversa no dejan el PIN en claro ni rompen la foto', () => {
+  const close = read('sql/23_cierre_acceso.sql');
+  const undo = read('sql/24_cierre_reversa.sql');
+  assert.match(close, /^BEGIN;/m);
+  assert.match(close, /COMMIT;/);
+  assert.match(undo, /^BEGIN;/m);
+  assert.match(undo, /storage\.foldername\(storage\.objects\.name\)/);
+  assert.doesNotMatch(undo, /foldername\(name\)/);
+  assert.match(undo, /kiosk_day_status/);
+  assert.match(close, /pin = 'h' \|\| replace/);
+  assert.doesNotMatch(close, /SET pin = v_pin/);
+  assert.match(close, /to_jsonb\(e\) - ''pin'' - ''pin_hash''/);
+  assert.doesNotMatch(read('sql/22_cierre_aditivo.sql'), /guard_note\('pin-origin', v_origin, true/);
+});
+
 test('el portal de vacaciones solo habla con el PIN de quien entra', async () => {
   assert.equal(Checador.vacationStatusLabel('pending_manager'), 'Pendiente del manager');
   assert.equal(Checador.vacationStatusLabel('pending_hr'), 'Pendiente de RH');

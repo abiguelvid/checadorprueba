@@ -6,6 +6,9 @@
 -- El trigger de la bitácora se cambia antes de tocar los PIN.
 -- No guarda un respaldo de PIN en claro. La reversa reabre el acceso directo
 -- y deja el frontend nuevo y los hashes.
+-- Córralo completo. Va en una sola transacción.
+
+BEGIN;
 
 DO $$
 DECLARE
@@ -188,16 +191,100 @@ CREATE POLICY attendance_photos_insert
   ON storage.objects FOR INSERT TO anon, authenticated
   WITH CHECK (
     bucket_id = 'attendance-photos'
-    AND storage.extension(name) = 'jpg'
-    AND kiosk_internal.photo_grant_ok(name)
+    AND storage.extension(storage.objects.name) = 'jpg'
+    AND kiosk_internal.photo_grant_ok(storage.objects.name)
   );
 CREATE POLICY attendance_photos_sign
   ON storage.objects FOR SELECT TO anon, authenticated
   USING (
     bucket_id = 'attendance-photos'
     AND storage.allow_any_operation(ARRAY['storage.object.sign'::text, 'storage.object.sign_many'::text])
-    AND kiosk_internal.attendance_photo_registered(name)
-    AND kiosk_internal.photo_sign_ok(name)
+    AND kiosk_internal.attendance_photo_registered(storage.objects.name)
+    AND kiosk_internal.photo_sign_ok(storage.objects.name)
   );
 
+CREATE OR REPLACE FUNCTION public.admin_add_employee(p_code text, p_name text, p_pin text)
+RETURNS TABLE (id uuid, name text, pin text, created_at timestamptz)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_name text := btrim(coalesce(p_name, ''));
+  v_pin text := btrim(coalesce(p_pin, ''));
+  v_id uuid;
+  v_created timestamptz;
+BEGIN
+  IF NOT kiosk_internal.admin_session_ok(p_code) THEN
+    RAISE EXCEPTION 'Código de acceso incorrecto' USING ERRCODE = '28000';
+  END IF;
+  IF char_length(v_name) < 2 OR v_pin !~ '^[0-9]{4}$' THEN
+    RAISE EXCEPTION 'Revisa el nombre y el PIN';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.kiosk_employees e WHERE kiosk_internal.pin_matches(e, v_pin)) THEN
+    RAISE EXCEPTION 'Ese PIN ya está asignado';
+  END IF;
+  INSERT INTO public.kiosk_employees (name, pin, pin_hash)
+  VALUES (v_name, 'h' || replace(gen_random_uuid()::text, '-', ''), extensions.crypt(v_pin, extensions.gen_salt('bf')))
+  RETURNING kiosk_employees.id, kiosk_employees.created_at INTO v_id, v_created;
+  UPDATE public.kiosk_employees e
+     SET pin = 'h' || replace(v_id::text, '-', '')
+   WHERE e.id = v_id;
+  RETURN QUERY SELECT v_id, v_name, v_pin, v_created;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_pin(p_code text, p_employee_id uuid, p_pin text)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_pin text := btrim(coalesce(p_pin, ''));
+BEGIN
+  IF NOT kiosk_internal.admin_session_ok(p_code) THEN
+    RAISE EXCEPTION 'Código de acceso incorrecto' USING ERRCODE = '28000';
+  END IF;
+  IF v_pin !~ '^[0-9]{4}$' THEN
+    RAISE EXCEPTION 'El PIN debe tener 4 dígitos';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.kiosk_employees e
+    WHERE e.id <> p_employee_id AND kiosk_internal.pin_matches(e, v_pin)
+  ) THEN
+    RAISE EXCEPTION 'Ese PIN ya está asignado';
+  END IF;
+  UPDATE public.kiosk_employees
+     SET pin = 'h' || replace(p_employee_id::text, '-', ''),
+         pin_hash = extensions.crypt(v_pin, extensions.gen_salt('bf'))
+   WHERE id = p_employee_id;
+  RETURN v_pin;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.admin_add_employee(text, text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_set_pin(text, uuid, text) TO anon, authenticated;
+
+DO $$
+DECLARE
+  v_def text;
+BEGIN
+  SELECT pg_get_functiondef('kiosk_internal.verify_kiosk_audit()'::regprocedure) INTO v_def;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION 'No está la verificación de la bitácora';
+  END IF;
+  v_def := replace(
+    v_def,
+    'last.new_row IS DISTINCT FROM to_jsonb(e)',
+    '(last.new_row - ''pin'' - ''pin_hash'') IS DISTINCT FROM (to_jsonb(e) - ''pin'' - ''pin_hash'')'
+  );
+  IF position('to_jsonb(e) - ''pin''' in v_def) = 0 THEN
+    RAISE EXCEPTION 'No se pudo ajustar la verificación de la bitácora';
+  END IF;
+  EXECUTE v_def;
+END $$;
+
 NOTIFY pgrst, 'reload schema';
+
+COMMIT;
