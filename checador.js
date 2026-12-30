@@ -164,8 +164,9 @@
 
   /* Umbrales de «Para revisar». Solo avisan; no bloquean la checada. */
   const REVIEW_RULES = {
-    lookbackDays: 30,
-    officeAccuracyM: 100,
+    lookbackDays: 7,
+    maxDays: 30,
+    officeAccuracyM: 300,
     veryPoorAccuracyM: 1000,
     repeatCount: 4,
     repeatIgnoreMs: 60000,
@@ -198,7 +199,7 @@
     });
 
     const previous = {};
-    const flagged = [];
+    const flagged = new Map();
     list.forEach(function (row) {
       const reasons = [];
       const coords = readCoords(row);
@@ -214,7 +215,7 @@
           reasons.push('La precisión de la ubicación es muy amplia.');
         }
       }
-      if (coords && row.employee_id) {
+      if (coords && row.employee_id && place !== 'Oficina') {
         const key = row.employee_id + '|' + coords.lat + '|' + coords.lng;
         if ((repeatCount[key] || 0) >= cfg.repeatCount) {
           reasons.push('Esta misma coordenada se repitió varias veces en el periodo.');
@@ -236,9 +237,24 @@
         }
       }
       if (row.employee_id && coords) previous[row.employee_id] = row;
-      if (reasons.length) flagged.push({ row: row, reasons: reasons });
+      reasons.forEach(function (reason) {
+        const groupKey = String(row.employee_id || row.employee_name || '') + '|' + reason;
+        const current = flagged.get(groupKey);
+        if (!current) {
+          flagged.set(groupKey, {
+            employee_id: row.employee_id,
+            employee_name: row.employee_name,
+            reason: reason,
+            count: 1,
+            row: row
+          });
+        } else {
+          current.count += 1;
+          current.row = row;
+        }
+      });
     });
-    return flagged;
+    return Array.from(flagged.values());
   }
 
   function workplaceForDay(punches) {
@@ -828,7 +844,7 @@
     if (viaRpc) return viaRpc;
     let filter = '&timestamp=gte.' + encodeURIComponent(start.from)
       + '&timestamp=lte.' + encodeURIComponent(end.to)
-      + '&order=timestamp.asc&limit=5000';
+      + '&order=timestamp.asc';
     if (employeeId) {
       assertId(employeeId);
       filter += '&employee_id=eq.' + employeeId;
@@ -841,7 +857,7 @@
     const noPhoto = source + '?select=id,employee_id,employee_name,action,timestamp,lat,lng,accuracy' + labeled + filter;
     const plain = 'kiosk_attendance?select=id,employee_id,employee_name,action,timestamp' + filter;
     try {
-      const rows = await request(full) || [];
+      const rows = await requestPages(full);
       state.labeledAttendance = source === 'kiosk_attendance_labeled';
       return stampWorkplace(rows);
     } catch (err) {
@@ -851,13 +867,24 @@
       }
       if (isMissingPhotoHashColumn(err)) {
         try {
-          return stampWorkplace(await request(noHash) || []);
+          return stampWorkplace(await requestPages(noHash));
         } catch (err2) {
           return stampWorkplace(await listRecordsFallback(err2, noPhoto, plain));
         }
       }
       return stampWorkplace(await listRecordsFallback(err, noPhoto, plain));
     }
+  }
+
+  async function requestPages(path) {
+    const pageSize = 1000;
+    const all = [];
+    for (let offset = 0; offset < 50000; offset += pageSize) {
+      const rows = await request(path + '&limit=' + pageSize + '&offset=' + offset) || [];
+      all.push.apply(all, rows);
+      if (rows.length < pageSize) return all;
+    }
+    throw new Error('Hay más registros de los que se pueden leer de una vez. Acorta el periodo.');
   }
 
   async function listRecordsFallback(err, noPhoto, plain) {
