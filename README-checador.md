@@ -145,10 +145,10 @@ Los pasos `sql/22`, `sql/23` y `sql/24` están preparados y no se han corrido en
 
 Orden:
 
-1. Correr `sql/22_cierre_aditivo.sql`. El acceso anterior sigue abierto.
-2. Como `postgres`, fijar el código nuevo con `kiosk_internal.set_admin_code`. El código no se escribe en el repositorio.
-3. Publicar el frontend de este cambio.
-4. Correr `sql/23_cierre_acceso.sql`. Si falta el código nuevo, el archivo aborta.
-5. Si hay que volver atrás, correr `sql/24_cierre_reversa.sql`. Restaura los PIN y el acceso anterior. No borra checadas ni fotos.
+1. Correr `sql/22_cierre_aditivo.sql`. El panel viejo y el código anterior siguen abriendo.
+2. Publicar el frontend de este cambio.
+3. Justo antes del cierre, como `postgres`, fijar el código nuevo con `kiosk_internal.set_admin_code`. Debe tener al menos 12 caracteres y no se escribe en el repositorio.
+4. Correr `sql/23_cierre_acceso.sql`. Si falta el código nuevo, el archivo aborta. Desde aquí el código anterior deja de valer.
+5. Si hay que volver atrás, correr `sql/24_cierre_reversa.sql`. Reabre el acceso directo y conserva el frontend nuevo y los hashes. No borra checadas ni fotos.
 
 La lista de empleados ya no muestra los PIN. Al crear o cambiar un PIN, se ve una sola vez.

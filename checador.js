@@ -56,6 +56,8 @@
     state.labeledAttendance = null;
     state.adminCode = '';
     state.employeePin = '';
+    state.employeePinRaw = '';
+    state.employeeToken = '';
   }
 
   function normalizeName(name) {
@@ -604,7 +606,12 @@
   }
 
   async function rpc(fn, args) {
-    const data = await request('rpc/' + fn, { method: 'POST', body: args || {} });
+    const body = Object.assign({}, args || {});
+    if (body.p_code && state.adminCode && fn !== 'admin_login') body.p_code = state.adminCode;
+    if (fn !== 'kiosk_login' && body.p_pin && state.employeeToken && String(body.p_pin) === String(state.employeePinRaw || '')) {
+      body.p_pin = state.employeeToken;
+    }
+    const data = await request('rpc/' + fn, { method: 'POST', body: body });
     if (data == null) return [];
     return Array.isArray(data) ? data : [data];
   }
@@ -902,6 +909,11 @@
 
   async function fetchAttendance(empId, dateFrom, dateTo) {
     assertId(empId);
+    if (state.adminCode) {
+      const fromYmd = String(dateFrom).slice(0, 10);
+      const toYmd = String(dateTo).slice(0, 10);
+      return await listRecordsRange(empId, fromYmd, toYmd);
+    }
     if (state.employeePin) {
       try {
         const rows = await rpc('kiosk_fetch_attendance', {
@@ -940,28 +952,28 @@
     const clean = String(pin || '').trim();
     if (!isValidPin(clean)) return null;
 
-    if (state.verifyMode !== 'direct') {
+    try {
+      const rows = await rpc('kiosk_login', { p_pin: clean, p_device: deviceId() });
+      const session = rows && rows[0] ? rows[0] : rows;
+      if (session && session.ok === false) throw new Error(session.error || 'PIN no encontrado');
+      if (!session || !session.id) return null;
+      state.employeePinRaw = clean;
+      state.employeeToken = session.token || '';
+      state.employeePin = session.token || clean;
+      state.employeeId = session.id;
+      let presence = session.is_checked_in ? 'in' : 'out';
       try {
-        const rows = await rpc('verify_pin', { p_pin: clean });
-        state.verifyMode = 'rpc';
-        const found = rows[0] || null;
-        if (!found) return null;
-        await assertPinActive(clean);
-        let presence = found.is_checked_in ? 'in' : 'out';
-        try {
-          const last = await latestPunch(found.id);
-          presence = presenceFromAction(last && last.action);
-        } catch (_) { /* el indicador es opcional */ }
-        return {
-          id: found.id,
-          name: found.name,
-          is_checked_in: presence === 'in',
-          presence: presence
-        };
-      } catch (err) {
-        if (!isMissingFunction(err)) throw err;
-        state.verifyMode = 'direct';
-      }
+        const last = await latestPunch(session.id);
+        presence = presenceFromAction(last && last.action);
+      } catch (_) { /* el indicador es opcional */ }
+      return {
+        id: session.id,
+        name: session.name,
+        is_checked_in: presence === 'in',
+        presence: presence
+      };
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
     }
 
     let rows;
@@ -1015,6 +1027,15 @@
 
   async function latestPunch(employeeId) {
     assertId(employeeId);
+    if (state.employeePin && !/^[0-9]{4}$/.test(state.employeePin)) {
+      try {
+        const rows = await rpc('kiosk_latest_punch', { p_token: state.employeePin });
+        return (rows && rows[0]) || null;
+      } catch (err) {
+        if (!isMissingFunction(err)) throw err;
+      }
+      return null;
+    }
     const rows = await request(
       'kiosk_attendance?select=action,timestamp&employee_id=eq.' + employeeId + '&order=timestamp.desc&limit=1'
     );
@@ -1090,8 +1111,8 @@
 
     if (state.registerMode !== 'direct') {
       try {
-        const rows = await rpc('register_attendance', {
-          p_pin: cleanPin,
+        const rows = await rpc('register_attendance_session', {
+          p_token: state.employeePin,
           p_action: action,
           p_lat: loc.lat,
           p_lng: loc.lng,
@@ -1235,10 +1256,35 @@
     }
   }
 
+  function deviceId() {
+    try {
+      const key = 'checador.device';
+      let id = localStorage.getItem(key);
+      if (!id) {
+        id = Math.random().toString(16).slice(2) + Date.now().toString(16);
+        localStorage.setItem(key, id);
+      }
+      return id;
+    } catch (_) {
+      return 'sin-dispositivo';
+    }
+  }
+
   async function adminList(code) {
     const clean = String(code || '');
     if (!clean.trim()) throw authError();
-
+    try {
+      const login = await rpc('admin_login', { p_code: clean, p_device: deviceId() });
+      const session = login && login[0] ? login[0] : login;
+      if (!session || session.ok !== true || !session.token) {
+        throw new Error((session && session.error) || 'Código de acceso incorrecto');
+      }
+      state.adminMode = 'rpc';
+      state.adminCode = session.token;
+      return await rpc('admin_list_employees', { p_code: session.token });
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
+    }
     const rows = await rpc('admin_list_employees', { p_code: clean });
     state.adminMode = 'rpc';
     state.adminCode = clean;
@@ -1285,8 +1331,14 @@
     }
   }
 
-  async function employeeHasHistory(id) {
+  async function employeeHasHistory(id, code) {
     assertId(id);
+    try {
+      const rows = await rpc('admin_employee_has_history', { p_code: state.adminCode || String(code || ''), p_id: id });
+      return rows === true || rows[0] === true;
+    } catch (err) {
+      if (!isMissingFunction(err)) throw err;
+    }
     try {
       const rows = await request('kiosk_attendance?select=id&employee_id=eq.' + id + '&limit=1');
       return !!(rows && rows.length);
@@ -1311,7 +1363,7 @@
 
   async function adminDelete(code, id) {
     assertId(id);
-    if (await employeeHasHistory(id)) {
+    if (await employeeHasHistory(id, code)) {
       throw new Error('No se quitó: esta persona ya tiene asistencia. Borrar la ficha podría eliminar ese historial y no se cambia el esquema. La ficha se queda.');
     }
     try {
@@ -1395,7 +1447,7 @@
   }
 
   async function prepareAttendancePhoto(pin) {
-    const path = await rpc('kiosk_prepare_photo', { p_pin: String(pin || '').trim() });
+    const path = await rpc('kiosk_prepare_photo', { p_token: state.employeePin || String(pin || '').trim() });
     if (!isPhotoPath(path)) throw new Error('No se pudo preparar la foto. No se registró la asistencia.');
     return path;
   }
@@ -1446,6 +1498,12 @@
 
   async function signedPhotoUrl(photoPath) {
     if (!isPhotoPath(photoPath)) throw new Error('No hay foto para esta checada.');
+    if (state.adminCode) {
+      const allowed = await rpc('admin_prepare_photo_sign', { p_token: state.adminCode, p_path: photoPath });
+      if (allowed !== true && !(Array.isArray(allowed) && allowed[0] === true)) {
+        throw new Error('No hay permiso para ver la foto.');
+      }
+    }
     const encoded = String(photoPath).split('/').map(encodeURIComponent).join('/');
     let data;
     try {
@@ -2079,11 +2137,20 @@
       let vacations = [];
       if (employeeId) {
         try {
-          vacations = await rpc('kiosk_approved_for_employee', {
-            p_employee_id: employeeId,
-            p_from: from,
-            p_to: to
-          }) || [];
+          if (state.adminCode) {
+            vacations = await rpc('admin_approved_for_employee', {
+              p_code: state.adminCode,
+              p_employee_id: employeeId,
+              p_from: from,
+              p_to: to
+            }) || [];
+          } else {
+            vacations = await rpc('kiosk_approved_for_employee', {
+              p_token: state.employeePin,
+              p_from: from,
+              p_to: to
+            }) || [];
+          }
         } catch (err) {
           if (!isMissingFunction(err)) throw err;
           vacations = await request(
@@ -2431,8 +2498,9 @@
     const clean = String(pin || '').trim();
     if (!isValidPin(clean)) throw new Error('Ingresa un PIN de 4 dígitos');
     try {
-      await assertPinActive(clean);
-      const rows = await rpc('vacation_portal', { p_pin: clean });
+      const found = await verifyPin(clean);
+      if (!found) throw new Error('PIN no encontrado');
+      const rows = await rpc('vacation_portal', { p_pin: state.employeePin });
       if (!rows[0]) throw new Error('PIN no encontrado');
       const portal = normalizePortal(rows[0]);
       state.employeePin = clean;

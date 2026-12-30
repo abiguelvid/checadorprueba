@@ -158,8 +158,8 @@ test('verify_pin usa la función y no el fallback si responde vacío', async () 
   const found = await Checador.verifyPin('2465');
   assert.equal(found, null);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].url, /\/rpc\/verify_pin$/);
-  assert.deepEqual(calls[0].body, { p_pin: '2465' });
+  assert.match(calls[0].url, /\/rpc\/kiosk_login$/);
+  assert.equal(calls[0].body.p_pin, '2465');
 });
 
 test('sin la función, el kiosko busca el PIN en la tabla y registra con ubicación', async () => {
@@ -169,10 +169,10 @@ test('sin la función, el kiosko busca el PIN en la tabla y registra con ubicaci
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
       return jsonResponse(404, {
         code: 'PGRST202',
-        message: 'Could not find the function public.verify_pin in the schema cache'
+        message: 'Could not find the function public.kiosk_login in the schema cache'
       });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.2465')) {
@@ -221,13 +221,13 @@ test('si faltan columnas de ubicación, no inserta la checada', async () => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     const body = options.body ? JSON.parse(options.body) : null;
-    if (url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'MONICA RABASA', is_checked_in: false }]);
     }
-    if (options.method === 'POST') {
+    if (options.method === 'POST' && !String(url).includes('/rpc/')) {
       bodies.push(body);
       return jsonResponse(400, {
         code: 'PGRST204',
@@ -259,15 +259,15 @@ test('con la función nueva manda la ubicación y no inserta directo', async () 
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: '55555555-5555-5555-5555-555555555555', name: 'PAULINA CÓRDOVA WALTERSPIEL', is_checked_in: false }]);
     }
     if (url.endsWith('/rpc/kiosk_pin_blocked')) return jsonResponse(200, false);
     if (url.includes('select=action,timestamp')) return jsonResponse(200, []);
-    assert.match(url, /\/rpc\/register_attendance$/);
+    assert.match(url, /\/rpc\/register_attendance_session$/);
     const body = JSON.parse(options.body);
     assert.deepEqual(body, {
-      p_pin: '3656',
+      p_token: '3656',
       p_action: 'checkin',
       p_lat: 19.432,
       p_lng: -99.133,
@@ -344,6 +344,9 @@ test('con las funciones, la admin manda el código y no lee pin directo', async 
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, body: JSON.parse(options.body) });
+    if (url.endsWith('/rpc/admin_login')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.admin_login' });
+    }
     if (url.endsWith('/rpc/admin_list_employees')) {
       if (JSON.parse(options.body).p_code !== 'codigo-real') {
         return jsonResponse(400, { code: '28000', message: 'Código de acceso incorrecto' });
@@ -370,8 +373,8 @@ test('no repite la misma acción dentro de un minuto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin in the schema cache' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login in the schema cache' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'Persona' }]);
@@ -379,7 +382,7 @@ test('no repite la misma acción dentro de un minuto', async () => {
     if (url.includes('select=action,timestamp') || url.includes('select=action&')) {
       return jsonResponse(200, [{ action: 'checkin', timestamp: new Date().toISOString() }]);
     }
-    if (options.method === 'POST') {
+    if (options.method === 'POST' && !String(url).includes('/rpc/')) {
       posts.push(JSON.parse(options.body));
       return jsonResponse(201, [{ employee_name: 'Persona', action: 'checkin', timestamp: new Date().toISOString() }]);
     }
@@ -397,8 +400,8 @@ test('no repite la misma acción dentro de un minuto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance in the schema cache' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session in the schema cache' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: '11111111-1111-1111-1111-111111111111', name: 'Persona' }]);
@@ -510,8 +513,8 @@ test('la foto que no es del empleado no se inserta', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'Persona' }]);
@@ -540,14 +543,14 @@ test('si falta la columna photo_path no reintenta sin foto', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin')) {
+    if (url.endsWith('/rpc/kiosk_login')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'Persona', is_checked_in: false }]);
     }
-    if (url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
     if (url.includes('select=action,timestamp') || url.includes('select=action&')) return jsonResponse(200, []);
-    if (options && options.method === 'POST') {
+    if (options && options.method === 'POST' && !String(url).includes('/rpc/')) {
       bodies.push(JSON.parse(options.body));
       return jsonResponse(400, {
         code: 'PGRST204',
@@ -787,8 +790,8 @@ test('la comida no pide foto y respeta la secuencia del día', async () => {
   global.fetch = async (url, options) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.register_attendance_session' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'PERSONA' }]);
@@ -811,8 +814,8 @@ test('la comida no pide foto y respeta la secuencia del día', async () => {
   global.fetch = async (url) => {
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
-    if (url.endsWith('/rpc/verify_pin') || url.endsWith('/rpc/register_attendance')) {
-      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.verify_pin' });
+    if (url.endsWith('/rpc/kiosk_login') || url.endsWith('/rpc/register_attendance_session')) {
+      return jsonResponse(404, { code: 'PGRST202', message: 'Could not find the function public.kiosk_login' });
     }
     if (url.includes('kiosk_employees?select=id,name&pin=eq.')) {
       return jsonResponse(200, [{ id: EMP_A, name: 'PERSONA' }]);
@@ -1103,6 +1106,9 @@ test('el portal de vacaciones solo habla con el PIN de quien entra', async () =>
     const extraFirst = optionalSchemaMiss(url);
     if (extraFirst) return extraFirst;
     calls.push({ url, body: options && options.body ? JSON.parse(options.body) : null });
+    if (url.endsWith('/rpc/kiosk_login')) {
+      return jsonResponse(200, [{ id: EMP_A, name: 'Ana', is_checked_in: false }]);
+    }
     if (url.endsWith('/rpc/vacation_portal')) {
       return jsonResponse(200, [{
         employee_id: EMP_A,
@@ -1128,7 +1134,7 @@ test('el portal de vacaciones solo habla con el PIN de quien entra', async () =>
   assert.equal(session.requests[0].status, 'pending_manager');
   assert.deepEqual(session.team, []);
   const portalCall = calls.find(call => String(call.url).endsWith('/rpc/vacation_portal'));
-  assert.deepEqual(portalCall.body, { p_pin: '2465' });
+  assert.equal(portalCall.body.p_pin, '2465');
   await Checador.vacationRequestCreate('2465', {
     start_date: '2026-12-21',
     end_date: '2026-12-23',

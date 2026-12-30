@@ -195,7 +195,7 @@
 
 </div>
 
-<script src="checador.js?v=f327864ca834"></script>
+<script src="checador.js?v=93ad550853b3"></script>
 <script>
 /* ── Estado global ── */
 const now = new Date();
@@ -242,8 +242,17 @@ function initPeriod() {
 }
 
 async function init() {
-  location.replace('admin-empleados.html');
-  return;
+  const code = window.prompt('Código de RH');
+  if (!code) {
+    setStatus('Hace falta el código de RH.', 'error');
+    return;
+  }
+  try {
+    await Checador.adminList(code);
+  } catch (err) {
+    setStatus(err.message, 'error');
+    return;
+  }
   initPeriod();
   renderCalendarShell();
   try {
