@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nanofactor · Empleados</title>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="checador.css" />
+  <link rel="stylesheet" href="checador.css?v=ab89aeac08b3" />
 </head>
 <body>
 <div class="app">
@@ -2006,16 +2006,20 @@
     av.className = 'av';
     av.textContent = initials(row.name);
     const text = document.createElement('div');
+    text.className = 'person-text';
     const name = document.createElement('b');
     name.textContent = row.name || '—';
     const sub = document.createElement('div');
     sub.className = 'sm muted';
     sub.textContent = (areaOf[row.id] || 'Sin área') + (extra ? ' · ' + extra : '');
     text.append(name, sub);
-    const tag = document.createElement('span');
-    tag.className = 'pill ' + pill.cls;
-    tag.textContent = pill.text;
-    box.append(av, text, tag);
+    box.append(av, text);
+    if (pill) {
+      const tag = document.createElement('span');
+      tag.className = 'pill ' + pill.cls;
+      tag.textContent = pill.text;
+      box.appendChild(tag);
+    }
     const link = mapLink(punch);
     if (link) box.appendChild(link);
     return box;
@@ -2093,15 +2097,15 @@
         return;
       }
       if (!last) {
-        if (!weekend && !holiday) groups.miss.push(personRow(row, { cls: 'bad', text: 'Sin entrada' }, ''));
+        if (!weekend && !holiday) groups.miss.push(personRow(row, null, ''));
         return;
       }
       const hour = Checador.formatCdmx(last.timestamp);
-      if (last.action === 'lunch_out') groups.lunch.push(personRow(row, { cls: 'vac', text: 'Salió a comer' }, hour, last));
+      if (last.action === 'lunch_out') groups.lunch.push(personRow(row, null, hour, last));
       else if (last.action === 'checkout') groups.out.push(personRow(row, { cls: 'hol', text: 'Salió' }, hour, last));
       else {
         const place = Checador.workplaceForDay(punches);
-        groups.in.push({ place: place, node: personRow(row, { cls: 'ok', text: place }, hour, last) });
+        groups.in.push({ place: place, node: personRow(row, null, hour, last) });
       }
     });
     board.replaceChildren(
