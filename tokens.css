@@ -1,0 +1,38 @@
+/* Tokens del sistema visual compartido con Project Manager.
+   Fuente: static/css/main.css y el mockup Project MS 2.0. */
+:root {
+  --brand: #0f5c4c;
+  --brand-600: #0c4d40;
+  --brand-700: #093c32;
+  --brand-soft: #e6f2ee;
+  --brand-soft-2: #d5ebe4;
+
+  --success: #3fae6b;
+  --success-soft: #e4f6ec;
+  --warning: #e6a723;
+  --warning-soft: #fbf1d8;
+  --danger: #e05a4d;
+  --danger-soft: #fbe6e3;
+  --info: #3b82c4;
+  --info-soft: #e4eef8;
+  --purple: #7c6bd6;
+  --purple-soft: #ece9fb;
+
+  --ink: #1f2a28;
+  --ink-2: #516360;
+  --ink-3: #8a9a97;
+  --line: #e7ecea;
+  --bg: #f4f7f6;
+  --bg-2: #eef3f1;
+  --white: #ffffff;
+
+  --shadow-sm: 0 1px 2px rgba(16,40,34,.05), 0 1px 3px rgba(16,40,34,.06);
+  --shadow: 0 4px 16px rgba(16,40,34,.07);
+  --shadow-lg: 0 12px 40px rgba(16,40,34,.16);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-lg: 22px;
+  --sidebar-w: 246px;
+  --topbar-h: 64px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}

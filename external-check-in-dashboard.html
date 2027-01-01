@@ -4,14 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nanofactor · Asistencia RH</title>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="tokens.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'DM Mono', monospace;
-      font-size: 13px;
-      background: #f5f4f1;
-      color: #1a1a18;
+      font-family: var(--font);
+      font-size: 14px;
+      background: var(--bg);
+      color: var(--ink);
       min-height: 100vh;
       padding: 32px 20px 60px;
     }
@@ -19,36 +20,36 @@
     .header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 32px; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .brand { font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase; color: #888; margin-bottom: 4px; }
-    .title { font-family: 'Syne', sans-serif; font-size: 24px; font-weight: 800; color: #1a1a18; }
+    .title { font-size: 24px; font-weight: 800; letter-spacing: -.4px; color: var(--ink); }
     .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 28px; }
     .ctrl { display: flex; flex-direction: column; gap: 5px; }
     .ctrl-label { font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: #888; }
     select, input[type="month"] {
-      background: #fff; border: 1px solid #d8d6d0; border-radius: 4px;
-      font-family: 'DM Mono', monospace; font-size: 12px; color: #1a1a18;
+      background: #fff; border: 1px solid var(--line); border-radius: 10px;
+      font-family: var(--font); font-size: 13px; color: var(--ink);
       padding: 7px 10px; outline: none; transition: border-color 0.15s;
     }
     select { min-width: 180px; cursor: pointer; }
     select:focus, input[type="month"]:focus { border-color: #888; }
     .btn {
-      padding: 8px 16px; background: #1a1a18; color: #f5f4f1; border: none;
-      border-radius: 4px; font-family: 'DM Mono', monospace; font-size: 11px;
-      letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
+      padding: 9px 15px; background: var(--brand); color: #fff; border: none;
+      border-radius: 11px; font-family: var(--font); font-size: 13px;
+      font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer;
       transition: background 0.15s; white-space: nowrap;
     }
-    .btn:hover { background: #3a3a38; }
+    .btn:hover { background: var(--brand-600); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     a.btn { text-decoration: none; display: inline-flex; align-items: center; }
     .btn-outline {
-      background: #fff; color: #1a1a18; border: 1px solid #d8d6d0;
+      background: #fff; color: var(--ink-2); border: 1px solid var(--line);
     }
     .btn-outline:hover { background: #f0eeea; border-color: #888; }
     .status-bar { font-size: 11px; color: #888; min-height: 18px; margin-bottom: 20px; }
     .status-bar.error { color: #b03030; }
     .status-bar.ok { color: #3a6e1a; }
     .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 28px; }
-    .kpi { background: #fff; border: 1px solid #e8e6e0; border-radius: 6px; padding: 14px 16px; }
-    .kpi-val { font-family: 'Syne', sans-serif; font-size: 26px; font-weight: 800; margin-bottom: 2px; }
+    .kpi { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-sm); }
+    .kpi-val { font-size: 26px; font-weight: 800; margin-bottom: 2px; letter-spacing: -.4px; }
     .kpi-val.green  { color: #3b6d11; }
     .kpi-val.yellow { color: #7a5200; }
     .kpi-val.red    { color: #8c2020; }
@@ -65,13 +66,13 @@
       transition: border-color 0.15s; color: #1a1a18;
     }
     .nav-btn:hover { border-color: #888; }
-    .month-label { font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700; }
+    .month-label { font-size: 15px; font-weight: 700; }
     .cal-header { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 4px; }
     .cal-dow { text-align: center; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa; padding: 3px 0; }
     .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     .cal-day {
       min-height: 62px;
-      background: #fff; border: 1px solid #e8e6e0; border-radius: 4px;
+      background: #fff; border: 1px solid var(--line); border-radius: 10px;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       cursor: default; position: relative; transition: border-color 0.12s;
       padding: 4px 2px;
